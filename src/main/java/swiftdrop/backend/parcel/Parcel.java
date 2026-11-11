@@ -33,13 +33,13 @@ public class Parcel {
     @Column(nullable = false, unique = true)
     private String trackingNumber;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String senderName;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String receiverName;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String receiverAddress;
 
     @Enumerated(EnumType.STRING)

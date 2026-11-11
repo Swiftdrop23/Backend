@@ -4,8 +4,8 @@ services:
     container_name: swiftdrop-postgres
     environment:
       POSTGRES_DB: swiftdrop_db
-      POSTGRES_USER: swiftdrop
-      POSTGRES_PASSWORD: swiftdrop123
+      POSTGRES_USER: ${SWIFTDROP_DB_USER:?Set SWIFTDROP_DB_USER}
+      POSTGRES_PASSWORD: ${SWIFTDROP_DB_PASSWORD:?Set SWIFTDROP_DB_PASSWORD}
     ports:
       - "5432:5432"
     volumes:
@@ -15,8 +15,8 @@ services:
     image: rabbitmq:3-management
     container_name: swiftdrop-rabbitmq
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_USER: ${SWIFTDROP_RABBITMQ_USER:?Set SWIFTDROP_RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${SWIFTDROP_RABBITMQ_PASSWORD:?Set SWIFTDROP_RABBITMQ_PASSWORD}
     ports:
       - "5672:5672"
       - "15672:15672"

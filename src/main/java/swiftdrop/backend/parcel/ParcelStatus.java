@@ -1,6 +1,7 @@
 package swiftdrop.backend.parcel;
 
 public enum ParcelStatus {
+    CREATED,
     PENDING,
     PICKED_UP,
     IN_TRANSIT,

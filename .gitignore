@@ -1,4 +1,7 @@
 HELP.md
+.env
+.env.*
+!.env.example
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
@@ -33,3 +36,9 @@ build/
 .vscode/
 
 local.properties
+local.*.properties
+.local-backups/
+*.dump
+*.bak
+*.log
+preview-fixtures/
