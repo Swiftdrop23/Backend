@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import swiftdrop.backend.tracking.api.TrackingRateLimitFilter;
 import swiftdrop.backend.tracking.live.LiveTrackingHub;
 import swiftdrop.backend.tracking.live.LiveTrackingListeners;
 
@@ -41,4 +43,19 @@ public class TrackingConfiguration {
 
     @Bean @Profile("!worker")
     LiveTrackingListeners liveTrackingListeners(LiveTrackingHub hub) { return new LiveTrackingListeners(hub); }
+
+    /** Limits per client address. Defaults: 30 lookups/minute, 10 live stream opens/minute. */
+    @Bean @Profile("!worker")
+    FilterRegistrationBean<TrackingRateLimitFilter> trackingRateLimitFilter(
+            @Value("${swiftdrop.tracking.rate-limit.public-per-minute:30}") long publicPerMinute,
+            @Value("${swiftdrop.tracking.rate-limit.live-per-minute:10}") long livePerMinute,
+            @Value("${swiftdrop.tracking.rate-limit.trust-forwarded-for:false}") boolean trustForwardedFor,
+            @Value("${swiftdrop.tracking.rate-limit.max-clients:10000}") int maxClients) {
+        var filter = new TrackingRateLimitFilter(new TrackingRateLimitFilter.Limit(publicPerMinute, Duration.ofMinutes(1)),
+                new TrackingRateLimitFilter.Limit(livePerMinute, Duration.ofMinutes(1)), trustForwardedFor, maxClients);
+        var registration = new FilterRegistrationBean<>(filter);
+        registration.addUrlPatterns("/api/v1/tracking/public/*", "/api/v1/tracking/live/*");
+        registration.setName("trackingRateLimitFilter");
+        return registration;
+    }
 }
