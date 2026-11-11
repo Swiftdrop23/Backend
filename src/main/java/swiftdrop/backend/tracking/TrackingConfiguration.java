@@ -11,6 +11,7 @@ import swiftdrop.backend.tracking.live.LiveTrackingListeners;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneId;
 
 @Configuration
 public class TrackingConfiguration {
@@ -22,6 +23,11 @@ public class TrackingConfiguration {
 
     @Bean TrackingQueryService trackingQueryService(TrackingStore store, StatusHistoryService history) {
         return new TrackingQueryService(store, history);
+    }
+
+    @Bean ReceiptPdfRenderer receiptPdfRenderer(Clock clock,
+                                                @Value("${swiftdrop.tracking.receipt-zone:Asia/Colombo}") String zone) {
+        return new ReceiptPdfRenderer(clock, ZoneId.of(zone));
     }
 
     @Bean(destroyMethod = "close") @Profile("!worker")

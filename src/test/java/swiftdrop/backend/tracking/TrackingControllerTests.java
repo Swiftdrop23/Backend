@@ -30,7 +30,8 @@ class TrackingControllerTests {
     private final StatusHistoryService history = mock(StatusHistoryService.class);
 
     private MockMvc mvc(CustomerIdentityProvider identity, boolean persistence) {
-        var controller = new TrackingController(new TrackingQueryService(store, history), new DeliveryAccess(identity, persistence));
+        var controller = new TrackingController(new TrackingQueryService(store, history), new DeliveryAccess(identity, persistence),
+                new ReceiptPdfRenderer(java.time.Clock.systemUTC(), java.time.ZoneId.of("Asia/Colombo")));
         return MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new TrackingApiErrors()).build();
     }
 
@@ -105,6 +106,34 @@ class TrackingControllerTests {
     @Test void detailsUnavailableWhenPersistenceIsOff() throws Exception {
         mvc(() -> new CustomerIdentityProvider.Authenticated(OWNER), false).perform(get("/api/v1/tracking/parcels/SD-000123"))
                 .andExpect(status().isServiceUnavailable());
+        verifyNoInteractions(store);
+    }
+
+    // ---- receipt PDF ----
+
+    @Test void ownerDownloadsReceiptPdf() throws Exception {
+        when(store.findOwned(OWNER, "SD-000099")).thenReturn(Optional.of(owned("SD-000099", "DELIVERED")));
+        when(history.findForParcel(7L)).thenReturn(List.of());
+
+        byte[] body = signedIn().perform(get("/api/v1/tracking/parcels/SD-000099/receipt.pdf"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf"))
+                .andExpect(header().string("Content-Disposition", containsString("SwiftDrop-receipt-SD-000099.pdf")))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn().getResponse().getContentAsByteArray();
+        org.junit.jupiter.api.Assertions.assertEquals("%PDF", new String(body, 0, 4, java.nio.charset.StandardCharsets.US_ASCII));
+    }
+
+    @Test void receiptForAnotherCustomersParcelIsNotFound() throws Exception {
+        when(store.findOwned(eq(OWNER), anyString())).thenReturn(Optional.empty());
+        signedIn().perform(get("/api/v1/tracking/parcels/SD-000555/receipt.pdf"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PARCEL_NOT_FOUND"));
+    }
+
+    @Test void receiptRequiresSignIn() throws Exception {
+        mvc(CustomerIdentityProvider.Unauthenticated::new, true).perform(get("/api/v1/tracking/parcels/SD-000099/receipt.pdf"))
+                .andExpect(status().isUnauthorized());
         verifyNoInteractions(store);
     }
 
