@@ -90,13 +90,15 @@ class MerchantApiTest {
         MerchantOrderController controller = new MerchantOrderController(orders);
 
         MerchantOrderController.OrderView view = controller.create(9L,
-                new MerchantOrderController.CreateOrderRequest("ORD-001", "Nimal", "Colombo 07"));
+                new MerchantOrderController.CreateOrderRequest("ORD-001", "Nimal", "Colombo 07", 2.0));
 
         ArgumentCaptor<MerchantOrder> captor = ArgumentCaptor.forClass(MerchantOrder.class);
         verify(orders).save(captor.capture());
         assertEquals(9L, captor.getValue().getMerchantId());
         assertEquals("ORD-001", captor.getValue().getExternalReference());
-        assertEquals("CREATED", view.status());
+        assertEquals("Nimal", captor.getValue().getRecipientName());
+        assertEquals("PENDING", view.status());
+        assertNotNull(view.trackingNumber());
     }
 
     @Test
@@ -113,5 +115,15 @@ class MerchantApiTest {
         assertEquals(1, result.size());
         assertEquals("ORD-001", result.get(0).externalReference());
         verify(orders).findByMerchantIdOrderByCreatedAtDesc(9L);
+    }
+
+    @Test
+    void getOrderOfAnotherMerchantReturnsNotFound() {
+        MerchantOrderRepository orders = mock(MerchantOrderRepository.class);
+        when(orders.findByIdAndMerchantId(1L, 9L)).thenReturn(Optional.empty());
+        MerchantOrderController controller = new MerchantOrderController(orders);
+
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> controller.get(9L, 1L));
     }
 }
