@@ -121,3 +121,51 @@ integration remain dependent on the corresponding team features.
 
 The unrelated nested `Backend/Backend` checkout was already present and has
 been left untouched. Work and run commands target the outer Backend directory.
+
+## Startup troubleshooting
+
+Run these commands from the outer `Backend` directory, not the nested checkout.
+Keep the PowerShell window open while using the frontend; closing it stops the
+backend. Minimize it when you want it out of the way.
+
+A successful startup includes `HikariPool-1 - Start completed`,
+`Tomcat started on port 8080`, and `Started BackendApplication`. Maven's
+`BUILD SUCCESS` alone does not prove that the application is running: a DevTools
+startup failure can still be followed by that message.
+
+### Database password rejected
+
+If the log reports `password authentication failed for user 'neondb_owner'`,
+rerun the startup script and enter the current database role password at the
+hidden prompt. Use only the password, not the connection URL or Neon account
+password. Confirm the role, endpoint and current credentials with the database
+owner if authentication still fails. Do not commit passwords to source files.
+The later `Unable to determine Dialect without JDBC metadata` message can be a
+consequence of that failed connection; resolve the authentication error first.
+
+### Stale compiled classes
+
+If startup reports `ClassNotFoundException: MessageConverter` even though
+`RabbitConfig.java` imports the Spring AMQP converter correctly, rebuild the
+compiled classes before retrying:
+
+```powershell
+.\mvnw.cmd clean compile
+.\courier\run-local.ps1 -LocalDevelopmentAccess
+```
+
+### Read-only API check
+
+With the backend running in local development mode, open a second PowerShell
+terminal and check the courier list without changing database records:
+
+```powershell
+$courierDate = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'Sri Lanka Standard Time').ToString('yyyy-MM-dd')
+Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8080/api/v1/courier/deliveries?date=$courierDate"
+```
+
+HTTP 200 confirms that the list request succeeded. An empty JSON array `[]`
+means no deliveries matched the current courier and date; it is not a login
+failure. This read check does not validate uploads or status changes. The
+`courier-local` identity remains a workstation development aid, not team JWT
+login.
