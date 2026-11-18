@@ -4,7 +4,7 @@ import swiftdrop.backend.pricing.PricingRules;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Member 8 must provide immutable, historically identifiable mapping/rule snapshots. */
+/** Supplies one immutable, historically identifiable location and pricing snapshot per calculation. */
 @FunctionalInterface
 public interface DeliveryPricingConfigurationProvider {
     Optional<Snapshot> current();

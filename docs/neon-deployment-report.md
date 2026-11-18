@@ -4,6 +4,21 @@ Completed on 2026-11-10 under the user's explicit authorization. This document
 supersedes earlier statements that the migration is pending or no shared changes
 have occurred. No Git commit, push or merge was performed.
 
+## Later pricing-schema and runtime check (2026-11-14)
+
+A separate read-only inspection confirms Flyway V5 is now successful in shared
+Neon and `delivery_zones`/`delivery_pricing_rules` match the V5 migration. Both
+tables contain zero rows. The runtime role has the required delivery storage
+privileges and SELECT on both pricing tables; the read-only configuration check
+passed. The read-only backend smoke test also connects to shared Neon, verifies
+legacy reads, and confirms customer-auth/pricing 503 gates. No database rows were
+inserted or changed in these checks. Consequently,
+the new pricing provider is connected to the shared schema but cannot return a
+fee until approved active zones and tariffs are configured.
+
+This addendum does not claim that the backend is deployed, customer authentication
+is integrated, delivery persistence is enabled, or a real booking was made.
+
 ## Recovery point and rehearsal
 
 The shared schema and Flyway history were re-inspected before deployment: public
@@ -130,8 +145,7 @@ in target/delivery-test.log; sanitized live metadata is target/neon-inspection.t
 The database is ready for the implemented storage layer. Successful shared customer
 booking still requires Member 1's CustomerIdentityProvider and CustomerSenderProfile
 with real customer-role enforcement, stable owner keys and agreed auth transport;
-Member 8's DeliveryPricingConfigurationProvider with approved rates, mappings,
-currency/rounding/revision policy; and an approved positive quote lifetime.
+approved active zones/tariffs for the V5 pricing provider; and an approved positive quote lifetime.
 No demo identity or tariff was enabled. Live broker delivery, browser auth/CSRF
 behavior, cross-refresh uncertain-request recovery, and cancellation notification/
 financial/audit policies remain separate integration work.

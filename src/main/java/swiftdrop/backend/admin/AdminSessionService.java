@@ -26,6 +26,7 @@ public class AdminSessionService {
     }
 
     public boolean configured() { return !email.isBlank() && !password.isBlank(); }
+    public String email() { return email; }
 
     public boolean credentialsMatch(String suppliedEmail, String suppliedPassword) {
         return configured()
