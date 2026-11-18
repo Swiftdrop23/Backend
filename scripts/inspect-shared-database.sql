@@ -21,7 +21,8 @@ SELECT table_schema, table_name, ordinal_position, column_name, data_type,
        datetime_precision, is_nullable, column_default, is_identity, identity_generation
 FROM information_schema.columns
 WHERE table_name IN ('parcels', 'delivery_quotes', 'parcel_confirmations',
-                     'delivery_outbox', 'flyway_schema_history')
+                     'delivery_outbox', 'delivery_zones', 'delivery_pricing_rules',
+                     'merchant_orders', 'api_credentials', 'flyway_schema_history')
 ORDER BY table_schema, table_name, ordinal_position;
 
 SELECT n.nspname AS schema_name, c.relname AS table_name, co.conname AS constraint_name,
@@ -83,6 +84,14 @@ FROM public.parcels;
 SELECT status, count(*) AS parcel_count FROM public.parcels GROUP BY status ORDER BY status;
 SELECT count(*) AS duplicate_tracking_groups
 FROM (SELECT tracking_number FROM public.parcels GROUP BY tracking_number HAVING count(*) > 1) duplicates;
+
+-- Admin configuration: show existing operational records, never insert sample rows.
+SELECT id, name, areas, active, created_at, updated_at
+FROM public.delivery_zones ORDER BY id;
+SELECT id, zone_id, parcel_size, base_fee, fee_per_kg, currency, created_at, updated_at
+FROM public.delivery_pricing_rules ORDER BY id;
+SELECT 'delivery_zones' AS table_name, count(*) AS row_count FROM public.delivery_zones
+UNION ALL SELECT 'delivery_pricing_rules', count(*) FROM public.delivery_pricing_rules;
 
 -- Query the history only if present. Dynamic SQL avoids failing on an unmanaged DB.
 -- Notices appear in DBeaver's Output panel, not a result grid.
