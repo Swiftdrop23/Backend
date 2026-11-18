@@ -11,6 +11,7 @@ import swiftdrop.backend.deliveryrequest.api.DeliveryAccess;
 import swiftdrop.backend.deliveryrequest.persistence.JdbcDeliveryRepository;
 import swiftdrop.backend.deliveryrequest.persistence.JdbcConfirmedDeliveryStore;
 import swiftdrop.backend.deliveryrequest.persistence.JdbcDeliveryCancellationStore;
+import swiftdrop.backend.notification.CustomerNotificationWriter;
 import swiftdrop.backend.parcel.ConfirmedParcelCreation;
 import swiftdrop.backend.parcel.CustomerSenderProfile;
 import java.time.Clock;
@@ -36,7 +37,9 @@ public class DeliveryConfiguration {
         return new ConfiguredDeliveryPricing(provider);
     }
 
-    @Bean JdbcDeliveryRepository deliveryRepository(JdbcTemplate jdbc) { return new JdbcDeliveryRepository(jdbc); }
+    @Bean JdbcDeliveryRepository deliveryRepository(JdbcTemplate jdbc, CustomerNotificationWriter notifications) {
+        return new JdbcDeliveryRepository(jdbc, notifications);
+    }
 
     @Bean JdbcConfirmedDeliveryStore confirmationStore(JdbcDeliveryRepository repository, PlatformTransactionManager manager,
                                                        Clock clock) {
@@ -59,8 +62,9 @@ public class DeliveryConfiguration {
         return new DeliveryAccess(identity, enabled);
     }
 
-    @Bean JdbcDeliveryCancellationStore cancellationStore(JdbcTemplate jdbc, PlatformTransactionManager manager) {
-        return new JdbcDeliveryCancellationStore(jdbc, new TransactionTemplate(manager));
+    @Bean JdbcDeliveryCancellationStore cancellationStore(JdbcTemplate jdbc, PlatformTransactionManager manager,
+                                                           CustomerNotificationWriter notifications) {
+        return new JdbcDeliveryCancellationStore(jdbc, new TransactionTemplate(manager), notifications);
     }
 
     @Bean @org.springframework.context.annotation.Profile("!worker")

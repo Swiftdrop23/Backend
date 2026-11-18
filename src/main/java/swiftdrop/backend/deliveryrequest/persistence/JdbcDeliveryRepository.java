@@ -2,7 +2,9 @@ package swiftdrop.backend.deliveryrequest.persistence;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import swiftdrop.backend.deliveryrequest.*;
+import swiftdrop.backend.notification.CustomerNotificationWriter;
 import swiftdrop.backend.parcel.ConfirmedParcelCreation;
+import swiftdrop.backend.parcel.ParcelStatus;
 import swiftdrop.backend.pricing.QuoteResult;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -15,8 +17,12 @@ import java.util.UUID;
 /** Explicit SQL keeps the additive quote/confirmation schema separate from legacy Parcel JSON. */
 public final class JdbcDeliveryRepository implements IssuedQuoteLookup {
     private final JdbcTemplate jdbc;
+    private final CustomerNotificationWriter notifications;
 
-    public JdbcDeliveryRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public JdbcDeliveryRepository(JdbcTemplate jdbc, CustomerNotificationWriter notifications) {
+        this.jdbc = jdbc;
+        this.notifications = notifications;
+    }
 
     public record StoredQuote(IssuedQuoteSnapshot snapshot, String revision, Instant issuedAt, Instant expiresAt) {}
 
@@ -78,6 +84,7 @@ public final class JdbcDeliveryRepository implements IssuedQuoteLookup {
                 VALUES (?,?,?,?,?,?)
             """, UUID.randomUUID(), created.parcel().parcelId(), created.parcel().trackingNumber(),
                 accepted.creationDetails().recipientName(), accepted.details().dropoffAddress(), Timestamp.from(confirmedAt));
+        notifications.record(accepted.customerId(), created.parcel().trackingNumber(), ParcelStatus.CREATED);
     }
 
     private StoredQuote readQuote(ResultSet rs) throws SQLException {
