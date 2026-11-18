@@ -25,7 +25,9 @@ public class DeliveryConfiguration {
     CustomerSenderProfile unavailableSenderProfile() { return customer -> Optional.empty(); }
 
     @Bean @ConditionalOnMissingBean(DeliveryPricingConfigurationProvider.class)
-    DeliveryPricingConfigurationProvider unavailablePricingConfiguration() { return Optional::empty; }
+    DeliveryPricingConfigurationProvider adminPricingConfiguration(JdbcTemplate jdbc) {
+        return new JdbcDeliveryPricingConfigurationProvider(jdbc);
+    }
 
     @Bean @ConditionalOnMissingBean(Clock.class)
     Clock deliveryClock() { return Clock.systemUTC(); }

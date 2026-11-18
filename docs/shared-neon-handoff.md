@@ -144,7 +144,7 @@ prove schema equivalence. See the official
 
 The original frontend passes 86 tests (two local-HTTP tests are intentionally
 skipped in its ordinary run), and its production build passes. Lint reports an
-existing unused `confirm` variable in Register.jsx. The backend ordinary run
+existing unused `confirm` variable in Register.tsx. The backend ordinary run
 passes 193 tests, skipping the intentionally disabled empty context scaffold
 and the then-existing 32 opt-in integration tests. After adding an inspection-script
 regression test, the latest separate isolated PostgreSQL run passes 226 tests

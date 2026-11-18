@@ -4,7 +4,7 @@ This milestone adds an internal, transient estimate application service only. It
 
 ## Frontend evidence and input choices
 
-Read-only inspection of sibling `Frontend/src/pages/CreateDelivery.jsx` and `Frontend/docs/customer-delivery-request-api-contract-draft.md` found:
+Read-only inspection of sibling `Frontend/src/pages/customer/CreateDelivery.tsx` and `Frontend/docs/customer-delivery-request-api-contract-draft.md` found:
 
 - The form collects pickup/drop-off addresses, positive weight in kg, and positive length/width/height in cm. Size therefore has a usable dimensions representation; no size category or free-text size is introduced.
 - The draft quote payload is `pickupAddress`, `dropoffAddress`, `parcel.weightKg`, and `parcel.dimensionsCm.{length,width,height}`. `DeliveryQuoteRequest` follows those names using BigDecimal quantities. Recipient name/phone are reserved for delivery creation in the draft and are not required for this quote.

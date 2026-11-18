@@ -6,6 +6,34 @@ receipt/status lookup, identical confirmation retries and pre-pickup cancellatio
 The TypeScript frontend also recovers a saved confirmation by quote reference and
 checks its current status separately from the historical creation receipt.
 
+## Current integration boundary (checked 2026-11-14)
+
+The backend now wires `JdbcDeliveryPricingConfigurationProvider` to the V5 admin
+zone and tariff tables. The adapter, quote flow and isolated database/API booking
+flow pass their automated checks. It uses configured active zones/rates only; no
+production fee is seeded. The latest read-only shared-Neon inspection (2026-11-14)
+confirms Flyway V5 and both pricing tables are present. `delivery_zones` and
+`delivery_pricing_rules` currently contain zero rows, so the provider correctly
+returns pricing unavailable. The runtime role can read both pricing tables.
+No zone or fee data was written during inspection. The updated read-only config
+check passes, and `scripts/smoke-neon.ps1` starts the backend against Neon in
+read-only mode: health is UP, legacy list/tracking work, and customer quote gates
+return the expected safe 503s for missing auth/pricing. No booking was submitted.
+
+Customer authentication and the sender-profile adapter remain fail-closed
+integration points for Member 1. The later connection should implement
+`CustomerIdentityProvider` from the verified customer principal and
+`CustomerSenderProfile` from that same account; it should not change delivery
+ownership or accept a client-supplied customer ID. No real login or shared booking
+was verified.
+
+The UI can be demonstrated with isolated fixtures. A real customer quote and
+confirmation require the backend, real customer authentication, V5 and approved
+active tariffs, a team-approved quote lifetime, and the coordinated persistence
+cutover. For the current pricing rules, 12 kg is in Large [10,30); 30 kg and above
+are unsupported. The configured area must appear as a whole comma/newline-delimited
+address component (for example `Colombo`, not `colo`).
+
 ## Run locally
 
 Use Java 21 and the sibling Frontend repository. Put datasource settings in
@@ -30,8 +58,10 @@ backup restore and exact local rehearsal. Original parcel data and identity were
 preserved. New tables are delivery_quotes, parcel_confirmations and delivery_outbox;
 parcel name/address fields are TEXT and CREATED is an allowed status. V4 protects
 confirmed Member 2 parcels only, retaining legacy status flows. **Do not edit
-V1-V4, rebaseline the shared database, or use Hibernate update.** Future schema
-changes require new reviewed migrations. Operator backups/state remain local.
+V1-V5, rebaseline the shared database, or use Hibernate update.** V5 adds
+delivery_zones and delivery_pricing_rules; read-only inspection confirms V5 is
+applied, but both pricing tables are empty. Future schema changes require new
+reviewed migrations. Operator backups/state remain local.
 
 With delivery persistence off, legacy parcel creation/list/tracking work for
 legacy records only; confirmed customer rows are excluded. Enabling persistence
@@ -53,6 +83,12 @@ database, never Neon. It also drives real React HTTP requests into Spring/local
 PostgreSQL. Ordinary Maven tests intentionally skip that opt-in suite and the old
 empty context scaffold. Identity/pricing fixtures exist only in test code.
 
+Latest local verification on 2026-11-14: clean `mvnw.cmd test` passed 233 tests
+(36 opt-in/context tests skipped); `scripts/test-delivery-postgres.ps1` passed
+232 focused checks, including all 35 PostgreSQL integration tests; sibling
+`npm test` passed 113 frontend tests (2 opt-in HTTP tests run through the isolated
+backend runner).
+
 After packaging, operator scripts prepare their own runtime library cache from
 the JAR. `scripts/check-local-delivery-configuration.ps1` checks local config and
 database permissions read-only; `scripts/smoke-neon.ps1` starts/stops temporary
@@ -66,8 +102,15 @@ legacy POST creation as a shared connectivity test.
    customer key, CustomerIdentityProvider and CustomerSenderProfile adapters;
    agree bearer/cookie and CSRF transport. Database login/demo sessions are not
    customer authentication.
-2. Member 8: DeliveryPricingConfigurationProvider snapshots with approved zones,
-   rates, coverage/weights, currency/rounding and immutable revision policy.
+2. Pricing integration: V5 is applied and Member 8's admin zone/rule tables are
+   now adapted by
+   `JdbcDeliveryPricingConfigurationProvider`. The documented policy is active pickup
+   coverage plus destination-zone tariff, using weight bands Small [0,2), Medium [2,10)
+   and Large [10,30) kg and `baseFee + feePerKg * actualWeight`, LKR rounded HALF_UP
+   to two decimal places. A configured area must be an exact comma/newline-delimited
+   address component; ambiguous/uncovered locations and missing tariffs are rejected.
+   The server fingerprints each pricing snapshot into the issued quote revision. Admins
+   must create active zones and all required tariffs; no production rates are seeded.
 3. Team: approve a positive ISO-8601 quote lifetime and supply
    SWIFTDROP_QUOTE_VALIDITY; coordinate the legacy API cutover, then enable
    SWIFTDROP_DELIVERY_PERSISTENCE_ENABLED for the intended server.

@@ -91,9 +91,7 @@ FROM public.delivery_zones ORDER BY id;
 SELECT id, zone_id, parcel_size, base_fee, fee_per_kg, currency, created_at, updated_at
 FROM public.delivery_pricing_rules ORDER BY id;
 SELECT 'delivery_zones' AS table_name, count(*) AS row_count FROM public.delivery_zones
-UNION ALL SELECT 'delivery_pricing_rules', count(*) FROM public.delivery_pricing_rules
-UNION ALL SELECT 'merchant_orders', count(*) FROM public.merchant_orders
-UNION ALL SELECT 'api_credentials', count(*) FROM public.api_credentials;
+UNION ALL SELECT 'delivery_pricing_rules', count(*) FROM public.delivery_pricing_rules;
 
 -- Query the history only if present. Dynamic SQL avoids failing on an unmanaged DB.
 -- Notices appear in DBeaver's Output panel, not a result grid.
