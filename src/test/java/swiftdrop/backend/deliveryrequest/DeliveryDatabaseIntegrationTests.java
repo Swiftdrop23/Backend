@@ -142,7 +142,7 @@ class DeliveryDatabaseIntegrationTests {
     private void runFrontendHttpScenario(String scenario) throws Exception {
         Path frontend = Path.of("..", "Frontend").toAbsolutePath().normalize();
         assertTrue(Files.isDirectory(frontend.resolve("node_modules")), "Sibling frontend dependencies are required for the local HTTP test");
-        var builder = new ProcessBuilder("cmd.exe", "/c", "npm", "test", "--", "src/pages/Delivery.local-http.test.jsx");
+        var builder = new ProcessBuilder("cmd.exe", "/c", "npm", "test", "--", "src/pages/Delivery.local-http.test.tsx");
         builder.directory(frontend.toFile()).redirectErrorStream(true);
         builder.environment().put("SWIFTDROP_LOCAL_HTTP_TEST", "true");
         builder.environment().put("SWIFTDROP_LOCAL_HTTP_PORT", Integer.toString(serverPort));
@@ -697,8 +697,8 @@ class DeliveryDatabaseIntegrationTests {
                 public boolean canHandleInTransaction(org.flywaydb.core.api.callback.Event event, org.flywaydb.core.api.callback.Context context) { return true; }
                 public String getCallbackName() { return "fixture rollback check"; }
                 public void handle(org.flywaydb.core.api.callback.Event event, org.flywaydb.core.api.callback.Context context) {
-                    if ("4".equals(context.getMigrationInfo().getVersion().toString())) {
-                        throw new org.flywaydb.core.api.FlywayException("Fixture failure before V4");
+                    if ("5".equals(context.getMigrationInfo().getVersion().toString())) {
+                        throw new org.flywaydb.core.api.FlywayException("Fixture failure before V5");
                     }
                 }
             };
@@ -709,9 +709,9 @@ class DeliveryDatabaseIntegrationTests {
             assertEquals(1, legacy.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class));
             assertNull(legacy.queryForObject("SELECT to_regclass('" + schema + ".delivery_quotes')::text", String.class));
             assertEquals(3, legacy.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_schema=? AND table_name='parcels' AND column_name IN ('sender_name','receiver_name','receiver_address') AND data_type='character varying' AND character_maximum_length=255", Integer.class, schema));
-            assertEquals(3, baseline.migrate().migrationsExecuted);
+            assertEquals(4, baseline.migrate().migrationsExecuted);
             baseline.validate();
-            assertEquals(List.of("1", "2", "3", "4"), legacy.queryForList("SELECT version FROM flyway_schema_history ORDER BY installed_rank", String.class));
+            assertEquals(List.of("1", "2", "3", "4", "5"), legacy.queryForList("SELECT version FROM flyway_schema_history ORDER BY installed_rank", String.class));
             assertEquals(0, legacy.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class));
             assertEquals(before, legacy.queryForList("SELECT * FROM parcels ORDER BY id"));
             assertEquals(0, baseline.migrate().migrationsExecuted);
@@ -738,7 +738,7 @@ class DeliveryDatabaseIntegrationTests {
                     .baselineOnMigrate(false).baselineVersion("1").group(true).load();
             assertThrows(org.flywaydb.core.api.FlywayException.class, migration::migrate);
             migration.baseline();
-            assertEquals(3, migration.migrate().migrationsExecuted);
+            assertEquals(4, migration.migrate().migrationsExecuted);
             migration.validate();
             assertEquals(before, legacy.queryForMap("SELECT * FROM parcels"));
             assertEquals(sequence, legacy.queryForObject("SELECT pg_get_serial_sequence('parcels','id')", String.class));
