@@ -87,7 +87,7 @@ public class AdminPricingStore {
                     count(*) FILTER (WHERE status='DELIVERED') AS delivered,
                     count(*) FILTER (WHERE status='CANCELLED') AS failed
                 FROM parcels
-                WHERE created_at IS NOT NULL AND created_at >= ? AND created_at < (? + INTERVAL '1 day')
+                WHERE created_at IS NOT NULL AND created_at::date BETWEEN ? AND ?
                     AND (?='All' OR (?='Delivered' AND status='DELIVERED') OR (?='Failed' AND status='CANCELLED'))
                 GROUP BY created_at::date ORDER BY created_at::date
                 """, (rs, n) -> report(rs), java.sql.Date.valueOf(from), java.sql.Date.valueOf(to), status, status, status);
