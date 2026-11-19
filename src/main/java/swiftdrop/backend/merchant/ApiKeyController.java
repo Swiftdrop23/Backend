@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import swiftdrop.backend.merchant.registration.MerchantRegistrationService;
 
 import java.time.Instant;
 import java.util.List;
@@ -18,14 +19,21 @@ public class ApiKeyController {
     public record CredentialView(Long id, String clientId, boolean active, Instant createdAt) {}
 
     private final ApiKeyService service;
+    private final MerchantRegistrationService registrationService;
 
-    public ApiKeyController(ApiKeyService service) {
+    public ApiKeyController(ApiKeyService service, MerchantRegistrationService registrationService) {
         this.service = service;
+        this.registrationService = registrationService;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiKeyService.GeneratedCredential create(@Valid @RequestBody CreateRequest request) {
+        // Admin approve karapu merchant kenekta witharai API key hadanna puluwan (Member 4)
+        if (!registrationService.canUseMerchantApi(request.merchantId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Merchant account is not approved yet");
+        }
         return service.generate(request.merchantId());
     }
 

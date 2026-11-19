@@ -1,6 +1,7 @@
 package swiftdrop.backend.merchant;
 
 import org.springframework.stereotype.Service;
+import swiftdrop.backend.merchant.registration.MerchantRegistrationService;
 
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -21,20 +22,26 @@ public class MerchantTokenService {
     public record IssuedToken(String accessToken, String tokenType, long expiresIn) {}
 
     private final ApiKeyService apiKeyService;
+    private final MerchantRegistrationService registrationService;
     private final Map<String, TokenInfo> tokens = new ConcurrentHashMap<>();
 
-    public MerchantTokenService(ApiKeyService apiKeyService) {
+    public MerchantTokenService(ApiKeyService apiKeyService,
+                                MerchantRegistrationService registrationService) {
         this.apiKeyService = apiKeyService;
+        this.registrationService = registrationService;
     }
 
     public Optional<IssuedToken> issue(String clientId, String clientSecret) {
-        return apiKeyService.verify(clientId, clientSecret).map(credential -> {
-            byte[] buffer = new byte[32];
-            RANDOM.nextBytes(buffer);
-            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(buffer);
-            tokens.put(token, new TokenInfo(credential.getMerchantId(), Instant.now().plus(TTL)));
-            return new IssuedToken(token, "Bearer", TTL.toSeconds());
-        });
+        return apiKeyService.verify(clientId, clientSecret)
+                // Approve nokarapu merchant kenekta token ekak denne na (Member 4)
+                .filter(credential -> registrationService.canUseMerchantApi(credential.getMerchantId()))
+                .map(credential -> {
+                    byte[] buffer = new byte[32];
+                    RANDOM.nextBytes(buffer);
+                    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(buffer);
+                    tokens.put(token, new TokenInfo(credential.getMerchantId(), Instant.now().plus(TTL)));
+                    return new IssuedToken(token, "Bearer", TTL.toSeconds());
+                });
     }
 
     // Step 4 eke auth filter eka meka use karanawa

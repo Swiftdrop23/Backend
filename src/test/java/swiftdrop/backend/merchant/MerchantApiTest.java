@@ -1,21 +1,32 @@
 package swiftdrop.backend.merchant;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.server.ResponseStatusException;
+import swiftdrop.backend.merchant.registration.MerchantRegistrationService;
 
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 class MerchantApiTest {
 
     private final ApiKeyService apiKeyService = mock(ApiKeyService.class);
-    private final MerchantTokenService tokenService = new MerchantTokenService(apiKeyService);
+    private final MerchantRegistrationService registrationService = mock(MerchantRegistrationService.class);
+    private final MerchantTokenService tokenService = new MerchantTokenService(apiKeyService, registrationService);
+
+    @BeforeEach
+    void approvedByDefault() {
+        when(registrationService.canUseMerchantApi(anyLong())).thenReturn(true);
+    }
 
     private String issueTokenForMerchant(Long merchantId) {
         ApiCredential credential = new ApiCredential();
@@ -49,6 +60,39 @@ class MerchantApiTest {
     @Test
     void unknownTokenIsRejected() {
         assertTrue(tokenService.resolveMerchantId("not-a-real-token").isEmpty());
+    }
+
+    @Test
+    void unapprovedMerchantGetsNoTokenEvenWithValidCredentials() {
+        ApiCredential credential = new ApiCredential();
+        credential.setMerchantId(11L);
+        when(apiKeyService.verify("cid", "secret")).thenReturn(Optional.of(credential));
+        when(registrationService.canUseMerchantApi(11L)).thenReturn(false);
+
+        assertTrue(tokenService.issue("cid", "secret").isEmpty());
+    }
+
+    // ---- API key generation ----
+
+    @Test
+    void unapprovedMerchantCannotCreateApiKey() {
+        when(registrationService.canUseMerchantApi(12L)).thenReturn(false);
+        ApiKeyController controller = new ApiKeyController(apiKeyService, registrationService);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> controller.create(new ApiKeyController.CreateRequest(12L)));
+
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        verify(apiKeyService, never()).generate(anyLong());
+    }
+
+    @Test
+    void approvedMerchantCanCreateApiKey() {
+        ApiKeyController controller = new ApiKeyController(apiKeyService, registrationService);
+
+        controller.create(new ApiKeyController.CreateRequest(13L));
+
+        verify(apiKeyService).generate(13L);
     }
 
     // ---- auth filter ----
@@ -123,7 +167,6 @@ class MerchantApiTest {
         when(orders.findByIdAndMerchantId(1L, 9L)).thenReturn(Optional.empty());
         MerchantOrderController controller = new MerchantOrderController(orders);
 
-        assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> controller.get(9L, 1L));
+        assertThrows(ResponseStatusException.class, () -> controller.get(9L, 1L));
     }
-}
+}N
