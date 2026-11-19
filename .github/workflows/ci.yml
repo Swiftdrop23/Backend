@@ -23,3 +23,12 @@ jobs:
 
       # Database integration tests skip themselves when no Neon credentials are set
       - run: ./mvnw -B -ntp test
+
+  docker-image:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      # Proves the Dockerfile still builds; the image is not pushed anywhere
+      - run: docker build -t swiftdrop-backend:ci .
