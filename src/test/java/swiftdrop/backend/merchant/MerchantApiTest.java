@@ -169,4 +169,4 @@ class MerchantApiTest {
 
         assertThrows(ResponseStatusException.class, () -> controller.get(9L, 1L));
     }
-}N
+}
