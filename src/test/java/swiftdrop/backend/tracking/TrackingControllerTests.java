@@ -100,6 +100,15 @@ class TrackingControllerTests {
                 .andExpect(jsonPath("$.courierName").value("Demo Courier"));
     }
 
+    @Test void createdStepUsesBookingTimeWhenHistoryHasNoCreatedRow() throws Exception {
+        when(store.findOwned(OWNER, "SD-000125")).thenReturn(Optional.of(owned("SD-000125", "CREATED")));
+        when(history.findForParcel(7L)).thenReturn(List.of());
+
+        signedIn().perform(get("/api/v1/tracking/parcels/SD-000125"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.timeline[0].at").value(notNullValue()));
+    }
+
     @Test void anotherCustomersParcelLooksMissing() throws Exception {
         when(store.findOwned(eq(OWNER), anyString())).thenReturn(Optional.empty());
         signedIn().perform(get("/api/v1/tracking/parcels/SD-000555"))

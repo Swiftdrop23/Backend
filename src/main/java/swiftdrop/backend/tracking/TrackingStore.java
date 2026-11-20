@@ -15,7 +15,12 @@ import java.util.Optional;
  * The courier name comes from the dispatcher's assignment in courier_deliveries.
  */
 public class TrackingStore {
-    public record PublicParcel(long id, String trackingNumber, String status) {}
+    public record PublicParcel(long id, String trackingNumber, String status, Instant createdAt) {
+        /** Older call sites (tests) that do not know the creation time. */
+        public PublicParcel(long id, String trackingNumber, String status) {
+            this(id, trackingNumber, status, null);
+        }
+    }
 
     public record OwnedParcel(long id, String trackingNumber, String status, Instant createdAt,
                               String pickupAddress, String dropoffAddress, String recipientName,
@@ -70,8 +75,15 @@ public class TrackingStore {
     public TrackingStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     public Optional<PublicParcel> findByTrackingNumber(String trackingNumber) {
-        return jdbc.query("SELECT id, tracking_number, status FROM parcels WHERE tracking_number = ?",
-                (rs, row) -> new PublicParcel(rs.getLong("id"), rs.getString("tracking_number"), rs.getString("status")),
+        return jdbc.query("""
+                        SELECT p.id, p.tracking_number, p.status,
+                               COALESCE(c.confirmed_at, p.created_at AT TIME ZONE 'UTC') AS created_at
+                        FROM parcels p
+                        LEFT JOIN parcel_confirmations c ON c.parcel_id = p.id
+                        WHERE p.tracking_number = ?
+                        """,
+                (rs, row) -> new PublicParcel(rs.getLong("id"), rs.getString("tracking_number"), rs.getString("status"),
+                        toInstant(rs.getTimestamp("created_at"))),
                 trackingNumber).stream().findFirst();
     }
 

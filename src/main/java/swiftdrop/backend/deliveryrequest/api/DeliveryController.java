@@ -70,7 +70,13 @@ public class DeliveryController {
                     "Check the highlighted fields.", invalid.errors(), null);
             case DeliveryQuoteResult.Unavailable ignored -> throw unavailablePricing();
             case DeliveryQuoteResult.Unsupported unsupported -> throw new DeliveryApiException(422,
-                    "UNSUPPORTED_" + unsupported.reason().name(), "This location, route, or weight is not supported.");
+                    "UNSUPPORTED_" + unsupported.reason().name(), switch (unsupported.reason().name()) {
+                case "PICKUP_LOCATION" -> "We could not match the pickup address to a town we serve. Write the town as its own part after a comma, for example: 12 Main Street, Kandy. Ask SwiftDrop AI if you are not sure a town is covered.";
+                case "DROP_OFF_LOCATION" -> "We could not match the drop-off address to a town we serve. Write the town as its own part after a comma, for example: 45 Lake Road, Galle. Ask SwiftDrop AI if you are not sure a town is covered.";
+                case "ZONE_PAIR" -> "We do not deliver between these two areas yet. Try a different pickup or drop-off town.";
+                case "WEIGHT" -> "This parcel is heavier than our current rates allow. Try a lighter parcel or split it into two.";
+                default -> "This location, route, or weight is not supported.";
+            });
             case DeliveryQuoteResult.Quoted ignored -> { }
         }
         if (validity == null) throw new DeliveryApiException(503, "QUOTE_CONFIGURATION_UNAVAILABLE",
