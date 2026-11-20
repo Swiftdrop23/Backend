@@ -33,10 +33,28 @@ public class DispatcherService {
             return jdbcTemplate.query(
                     "SELECT id, user_subject FROM courier_profiles ORDER BY id ASC",
                     (rs, rowNum) -> new CourierRow(rs.getLong("id"), rs.getString("user_subject"))
-            );
+            ).stream().map(this::withDisplayName).toList();
         } catch (Exception ex) {
             return List.of();
         }
+    }
+
+    /** Show the courier's real name when the profile belongs to a SwiftDrop user account (user_subject = users.id). */
+    private CourierRow withDisplayName(CourierRow row) {
+        String subject = row.name();
+        if (subject == null || !subject.chars().allMatch(Character::isDigit) || subject.isEmpty()) {
+            return row;
+        }
+        try {
+            List<String> names = jdbcTemplate.queryForList(
+                    "SELECT full_name FROM users WHERE id = ?", String.class, Long.parseLong(subject));
+            if (names != null && !names.isEmpty() && names.getFirst() != null && !names.getFirst().isBlank()) {
+                return new CourierRow(row.id(), names.getFirst());
+            }
+        } catch (RuntimeException ignored) {
+            // Keep the subject when user details are unavailable.
+        }
+        return row;
     }
 
     @Transactional(readOnly = true)
@@ -46,7 +64,7 @@ public class DispatcherService {
                 .collect(Collectors.toSet());
 
         return parcelRepository.findAll().stream()
-                .filter(p -> p.getStatus() == ParcelStatus.PENDING)
+                .filter(p -> isWaiting(p.getStatus()))
                 .filter(p -> !assignedParcelIds.contains(p.getId()))
                 .sorted(Comparator.comparing(Parcel::getId).reversed())
                 .map(this::toUnassignedDto)
@@ -69,7 +87,7 @@ public class DispatcherService {
 
             for (Assignment a : assigned) {
                 ParcelStatus st = a.getParcel().getStatus();
-                if (st == ParcelStatus.DELIVERED || st == ParcelStatus.CANCELLED) {
+                if (isClosed(st)) {
                     continue;
                 }
                 active++;
@@ -104,8 +122,7 @@ public class DispatcherService {
 
         List<Assignment> activeAssignments = assignmentRepository.findByCourierIdAndActiveTrue(courierId);
         List<AssignedParcelItemDto> items = activeAssignments.stream()
-                .filter(a -> a.getParcel().getStatus() != ParcelStatus.DELIVERED
-                        && a.getParcel().getStatus() != ParcelStatus.CANCELLED)
+                .filter(a -> !isClosed(a.getParcel().getStatus()))
                 .map(a -> {
                     Parcel p = a.getParcel();
                     return new AssignedParcelItemDto(
@@ -176,8 +193,8 @@ public class DispatcherService {
         Parcel parcel = parcelRepository.findById(parcelId)
                 .orElseThrow(() -> new DispatcherException(HttpStatus.NOT_FOUND, "PARCEL_NOT_FOUND", "Parcel not found."));
 
-        if (parcel.getStatus() == ParcelStatus.DELIVERED || parcel.getStatus() == ParcelStatus.CANCELLED) {
-            throw new DispatcherException(HttpStatus.CONFLICT, "PARCEL_CLOSED", "Completed or cancelled parcels cannot be assigned.");
+        if (isClosed(parcel.getStatus())) {
+            throw new DispatcherException(HttpStatus.CONFLICT, "PARCEL_CLOSED", "Delivered, failed or cancelled parcels cannot be assigned.");
         }
 
         CourierRow courier = listCouriers().stream()
@@ -235,7 +252,7 @@ public class DispatcherService {
                 if (updated == 0) {
                     jdbcTemplate.update(
                             "INSERT INTO courier_deliveries (parcel_id, courier_id, scheduled_date, status) VALUES (?, ?, ?, ?)",
-                            parcel.getId(), courierId, LocalDate.now(), parcel.getStatus().name()
+                            parcel.getId(), courierId, LocalDate.now(), courierStatusFor(parcel.getStatus())
                     );
                 }
             }
@@ -281,13 +298,29 @@ public class DispatcherService {
         ParcelStatus st = p.getStatus();
         return switch (filter) {
             case "ALL", "" -> true;
-            case "CREATED", "PENDING" -> st == ParcelStatus.PENDING;
+            case "CREATED", "PENDING" -> isWaiting(st);
             case "IN_PROGRESS", "IN PROGRESS" ->
                     st == ParcelStatus.PICKED_UP || st == ParcelStatus.IN_TRANSIT || st == ParcelStatus.OUT_FOR_DELIVERY;
             case "DELIVERED" -> st == ParcelStatus.DELIVERED;
-            case "FAILED", "CANCELLED" -> st == ParcelStatus.CANCELLED;
+            case "FAILED" -> st == ParcelStatus.FAILED;
+            case "CANCELLED" -> st == ParcelStatus.CANCELLED;
             default -> st.name().equals(filter);
         };
+    }
+
+    /** New parcels waiting for a courier: CREATED by the customer flow, PENDING by older/merchant flows. */
+    static boolean isWaiting(ParcelStatus st) {
+        return st == ParcelStatus.CREATED || st == ParcelStatus.PENDING;
+    }
+
+    /** Parcels no longer counted as courier workload. */
+    static boolean isClosed(ParcelStatus st) {
+        return st == ParcelStatus.DELIVERED || st == ParcelStatus.CANCELLED || st == ParcelStatus.FAILED;
+    }
+
+    /** courier_deliveries only knows courier statuses: a parcel waiting for pickup starts as PENDING. */
+    static String courierStatusFor(ParcelStatus st) {
+        return isWaiting(st) ? "PENDING" : st.name();
     }
 
     private UnassignedParcelDto toUnassignedDto(Parcel p) {
@@ -307,7 +340,7 @@ public class DispatcherService {
 
     private String buildRouteSummary(Parcel p) {
         String destination = extractCity(p.getReceiverAddress());
-        return "Colombo → " + destination;
+        return "Colombo \u2192 " + destination;
     }
 
     private String extractCity(String address) {
