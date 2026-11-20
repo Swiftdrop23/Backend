@@ -331,7 +331,7 @@ public class DispatcherService {
                 p.getReceiverName(),
                 p.getReceiverAddress(),
                 buildRouteSummary(p),
-                "2.5 kg",
+                weightLabel(p),
                 extractZoneLabel(p.getReceiverAddress()),
                 p.getStatus().name(),
                 p.getCreatedAt()
@@ -340,8 +340,34 @@ public class DispatcherService {
 
     private String buildRouteSummary(Parcel p) {
         String destination = extractCity(p.getReceiverAddress());
-        return "Colombo \u2192 " + destination;
+        BookingInfo booking = bookingInfo(p.getId());
+        String origin = booking != null && booking.pickupAddress() != null && !booking.pickupAddress().isBlank()
+                ? extractCity(booking.pickupAddress()) : "Colombo";
+        return origin + " \u2192 " + destination;
     }
+
+    private String weightLabel(Parcel p) {
+        BookingInfo booking = bookingInfo(p.getId());
+        if (booking == null || booking.weightKg() == null) return "Not provided";
+        return booking.weightKg().stripTrailingZeros().toPlainString() + " kg";
+    }
+
+    /** Pickup address and weight from the customer's booking (Member 2's tables); null for merchant/legacy parcels. */
+    private BookingInfo bookingInfo(Long parcelId) {
+        if (parcelId == null) return null;
+        try {
+            List<BookingInfo> rows = jdbcTemplate.query(
+                    "SELECT q.pickup_address, q.weight_kg FROM parcel_confirmations c "
+                            + "JOIN delivery_quotes q ON q.id = c.quote_id WHERE c.parcel_id = ?",
+                    (rs, n) -> new BookingInfo(rs.getString("pickup_address"), rs.getBigDecimal("weight_kg")),
+                    parcelId);
+            return rows == null || rows.isEmpty() ? null : rows.get(0);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private record BookingInfo(String pickupAddress, java.math.BigDecimal weightKg) {}
 
     private String extractCity(String address) {
         if (address == null || address.isBlank()) return "Destination";
