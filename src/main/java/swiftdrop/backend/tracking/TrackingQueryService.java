@@ -15,7 +15,15 @@ public class TrackingQueryService {
 
     public record ParcelDetails(String trackingNumber, String status, Instant createdAt, String from, String to,
                                 String recipientName, BigDecimal weightKg, BigDecimal feeAmount, String feeCurrency,
-                                List<TrackingTimeline.Step> timeline) {}
+                                List<TrackingTimeline.Step> timeline, String courierName) {
+        /** Older call sites (receipts, tests) that do not know about the courier. */
+        public ParcelDetails(String trackingNumber, String status, Instant createdAt, String from, String to,
+                             String recipientName, BigDecimal weightKg, BigDecimal feeAmount, String feeCurrency,
+                             List<TrackingTimeline.Step> timeline) {
+            this(trackingNumber, status, createdAt, from, to, recipientName, weightKg, feeAmount, feeCurrency,
+                    timeline, null);
+        }
+    }
 
     public record HistoryItem(String trackingNumber, Instant createdAt, String from, String to, String status,
                               BigDecimal feeAmount, String feeCurrency) {}
@@ -37,7 +45,8 @@ public class TrackingQueryService {
         if (!validTrackingNumber(trackingNumber)) return Optional.empty();
         return store.findByTrackingNumber(trackingNumber.trim().toUpperCase()).map(parcel -> new PublicTracking(
                 parcel.trackingNumber(), TrackingTimeline.normalise(parcel.status()),
-                TrackingTimeline.build(parcel.status(), history.findForParcel(parcel.id()))));
+                withCreatedTime(TrackingTimeline.build(parcel.status(), history.findForParcel(parcel.id())),
+                        parcel.createdAt())));
     }
 
     public Optional<ParcelDetails> details(String customerId, String trackingNumber) {
@@ -46,7 +55,8 @@ public class TrackingQueryService {
                 parcel.trackingNumber(), TrackingTimeline.normalise(parcel.status()), parcel.createdAt(),
                 parcel.pickupAddress(), parcel.dropoffAddress(), parcel.recipientName(), parcel.weightKg(),
                 parcel.feeAmount(), parcel.feeCurrency(),
-                TrackingTimeline.build(parcel.status(), history.findForParcel(parcel.id()))));
+                withCreatedTime(TrackingTimeline.build(parcel.status(), history.findForParcel(parcel.id())),
+                        parcel.createdAt()), parcel.courierName()));
     }
 
     public HistoryPage history(String customerId, HistoryFilter filter, int page, int size) {
@@ -58,6 +68,18 @@ public class TrackingQueryService {
                 p.pickupAddress(), p.dropoffAddress(), TrackingTimeline.normalise(p.status()), p.feeAmount(),
                 p.feeCurrency())).toList();
         return new HistoryPage(items, page, size, hasMore);
+    }
+
+    /**
+     * Parcels created by the customer flow may have no CREATED row in status_history, so the first step showed
+     * "time not recorded". The booking time (confirmation) is when the parcel was created, so it fills that gap.
+     * A recorded history time always wins.
+     */
+    static List<TrackingTimeline.Step> withCreatedTime(List<TrackingTimeline.Step> steps, Instant createdAt) {
+        if (createdAt == null) return steps;
+        return steps.stream().map(step -> "CREATED".equals(step.status()) && step.reached() && step.at() == null
+                ? new TrackingTimeline.Step(step.status(), step.label(), step.reached(), step.current(), createdAt)
+                : step).toList();
     }
 
     static boolean validTrackingNumber(String value) {
