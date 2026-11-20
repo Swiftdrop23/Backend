@@ -28,7 +28,8 @@ public class CourierRepository {
             rs.getObject("proof_id", UUID.class), rs.getTimestamp("completed_at") == null ? null : rs.getTimestamp("completed_at").toInstant(), rs.getLong("version"));
 
     public List<Delivery> list(String subject, LocalDate date) {
-        return jdbc.query(SELECT + " WHERE c.user_subject=? AND (d.scheduled_date=? OR (d.completed_at AT TIME ZONE 'Asia/Colombo')::date=?) ORDER BY d.id", MAP, subject, date, date);
+        return jdbc.query(SELECT + " WHERE c.user_subject=? AND (d.scheduled_date=? OR (d.completed_at AT TIME ZONE 'Asia/Colombo')::date=?"
+                + " OR (d.completed_at IS NULL AND d.scheduled_date < (now() AT TIME ZONE 'Asia/Colombo')::date)) ORDER BY d.id", MAP, subject, date, date);
     }
     public Delivery get(String subject, long id, boolean lock) {
         return jdbc.query(SELECT + " WHERE c.user_subject=? AND d.id=?" + (lock ? " FOR UPDATE OF d" : ""), MAP, subject, id)
