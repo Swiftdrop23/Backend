@@ -87,6 +87,9 @@ public class UserStore {
                 "INSERT INTO users (email, full_name, phone, password_hash, role, status, created_at, updated_at) "
                         + "VALUES (?,?,?,?,?,?, now(), now()) RETURNING id",
                 Long.class, email.trim(), fullName.trim(), blankToNull(phone), passwordHash, role.name(), ACTIVE);
+        if (role == Role.COURIER) {
+            ensureCourierProfile(String.valueOf(id));
+        }
         return findById(String.valueOf(id)).orElseThrow();
     }
 
@@ -107,7 +110,20 @@ public class UserStore {
 
     public boolean setRole(String id, Role role) {
         Long dbId = toDatabaseId(id);
-        return dbId != null && jdbc.update("UPDATE users SET role = ?, updated_at = now() WHERE id = ?", role.name(), dbId) == 1;
+        boolean changed = dbId != null
+                && jdbc.update("UPDATE users SET role = ?, updated_at = now() WHERE id = ?", role.name(), dbId) == 1;
+        if (changed && role == Role.COURIER) {
+            ensureCourierProfile(String.valueOf(dbId));
+        }
+        return changed;
+    }
+
+    /**
+     * Courier accounts need a courier_profiles row (Member 7) so dispatchers can assign parcels to them.
+     * courier_profiles.user_subject is the users.id the JWT carries as "sub".
+     */
+    public void ensureCourierProfile(String userId) {
+        jdbc.update("INSERT INTO courier_profiles (user_subject) VALUES (?) ON CONFLICT (user_subject) DO NOTHING", userId);
     }
 
     public List<UserRecord> search(Role role, String query) {

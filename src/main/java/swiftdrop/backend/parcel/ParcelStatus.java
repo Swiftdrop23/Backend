@@ -7,5 +7,7 @@ public enum ParcelStatus {
     IN_TRANSIT,
     OUT_FOR_DELIVERY,
     DELIVERED,
+    /** Courier could not deliver (Member 7 failure outcome). */
+    FAILED,
     CANCELLED
 }
