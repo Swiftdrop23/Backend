@@ -55,6 +55,7 @@ class TrackingControllerTests {
                 .andExpect(jsonPath("$.timeline", hasSize(5)))
                 .andExpect(jsonPath("$.timeline[2].current").value(true))
                 .andExpect(jsonPath("$.recipientName").doesNotExist())
+                .andExpect(jsonPath("$.courierName").doesNotExist())
                 .andExpect(jsonPath("$.from").doesNotExist())
                 .andExpect(jsonPath("$.to").doesNotExist())
                 .andExpect(jsonPath("$.timeline[0].changedBy").doesNotExist());
@@ -86,6 +87,17 @@ class TrackingControllerTests {
                 .andExpect(jsonPath("$.recipientName").value("Kamala S."))
                 .andExpect(jsonPath("$.feeCurrency").value("LKR"))
                 .andExpect(jsonPath("$.timeline", hasSize(5)));
+    }
+
+    @Test void detailsShowAssignedCourierName() throws Exception {
+        when(store.findOwned(OWNER, "SD-000124")).thenReturn(Optional.of(new OwnedParcel(8L, "SD-000124", "PICKED_UP",
+                CREATED, "Colombo 03", "Kandy", "Kamala S.", new BigDecimal("2"), new BigDecimal("850.00"), "LKR",
+                "Demo Courier")));
+        when(history.findForParcel(8L)).thenReturn(List.of());
+
+        signedIn().perform(get("/api/v1/tracking/parcels/SD-000124"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courierName").value("Demo Courier"));
     }
 
     @Test void anotherCustomersParcelLooksMissing() throws Exception {

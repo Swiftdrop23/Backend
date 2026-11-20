@@ -15,7 +15,15 @@ public class TrackingQueryService {
 
     public record ParcelDetails(String trackingNumber, String status, Instant createdAt, String from, String to,
                                 String recipientName, BigDecimal weightKg, BigDecimal feeAmount, String feeCurrency,
-                                List<TrackingTimeline.Step> timeline) {}
+                                List<TrackingTimeline.Step> timeline, String courierName) {
+        /** Older call sites (receipts, tests) that do not know about the courier. */
+        public ParcelDetails(String trackingNumber, String status, Instant createdAt, String from, String to,
+                             String recipientName, BigDecimal weightKg, BigDecimal feeAmount, String feeCurrency,
+                             List<TrackingTimeline.Step> timeline) {
+            this(trackingNumber, status, createdAt, from, to, recipientName, weightKg, feeAmount, feeCurrency,
+                    timeline, null);
+        }
+    }
 
     public record HistoryItem(String trackingNumber, Instant createdAt, String from, String to, String status,
                               BigDecimal feeAmount, String feeCurrency) {}
@@ -46,7 +54,7 @@ public class TrackingQueryService {
                 parcel.trackingNumber(), TrackingTimeline.normalise(parcel.status()), parcel.createdAt(),
                 parcel.pickupAddress(), parcel.dropoffAddress(), parcel.recipientName(), parcel.weightKg(),
                 parcel.feeAmount(), parcel.feeCurrency(),
-                TrackingTimeline.build(parcel.status(), history.findForParcel(parcel.id()))));
+                TrackingTimeline.build(parcel.status(), history.findForParcel(parcel.id())), parcel.courierName()));
     }
 
     public HistoryPage history(String customerId, HistoryFilter filter, int page, int size) {
