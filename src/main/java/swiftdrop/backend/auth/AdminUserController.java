@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /** Admin user management: list, create staff, disable/enable, change role (Member 1). */
@@ -64,7 +66,15 @@ public class AdminUserController {
                                   @RequestParam(required = false) String q, HttpServletRequest http) {
         CurrentUser.requireRole(http, Role.ADMIN);
         Role filter = role == null || role.isBlank() ? null : parseRole(role);
-        return users.search(filter, q).stream().map(UserSummary::of).toList();
+        List<UserStore.UserRecord> found = new ArrayList<>(users.search(filter, q));
+        // Member 10: merchant accounts are stored in the merchants table; show them too (read-only here).
+        if (filter == null || filter == Role.MERCHANT) {
+            List<UserStore.UserRecord> merchants = users.searchMerchants(q);
+            if (merchants != null) found.addAll(merchants);
+            found.sort(Comparator.comparing(UserStore.UserRecord::createdAt,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
+        }
+        return found.stream().map(UserSummary::of).toList();
     }
 
     @PostMapping
