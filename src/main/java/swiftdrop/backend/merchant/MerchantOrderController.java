@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -40,9 +41,16 @@ public class MerchantOrderController {
                             List<OrderEvent> events) {}
 
     private final MerchantOrderRepository orders;
+    private final ShopperEmailNotifications shopperEmails;
 
     public MerchantOrderController(MerchantOrderRepository orders) {
+        this(orders, null);
+    }
+
+    @Autowired
+    public MerchantOrderController(MerchantOrderRepository orders, ShopperEmailNotifications shopperEmails) {
         this.orders = orders;
+        this.shopperEmails = shopperEmails;
     }
 
     @PostMapping
@@ -64,6 +72,8 @@ public class MerchantOrderController {
         // Member 10: the order waits in the merchant's Orders until the merchant books the delivery
         // (MerchantOrderBookingController); only then is a parcel created for the dispatcher.
         orders.save(order);
+        // Member 10: order confirmation email to the shopper (sent in the background).
+        if (shopperEmails != null) shopperEmails.orderReceived(order);
         return toView(order);
     }
 

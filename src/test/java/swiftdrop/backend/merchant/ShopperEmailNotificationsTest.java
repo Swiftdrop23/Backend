@@ -42,7 +42,7 @@ class ShopperEmailNotificationsTest {
     @Test
     void emailHasTheTrackingLinkAndEscapesShopperText() {
         String html = ShopperEmailNotifications.html(ShopperEmailNotifications.content("DELIVERED", "Demo Mart", "DM-1"),
-                "<Kamal>", "Demo Mart", "SD-ABC1234567", "http://localhost:5173");
+                "<Kamal>", "Demo Mart", "SD-ABC1234567", "http://localhost:5173", List.of());
         assertThat(html).contains("http://localhost:5173/track/SD-ABC1234567").contains("&lt;Kamal&gt;").doesNotContain("<Kamal>");
     }
 
@@ -58,6 +58,36 @@ class ShopperEmailNotificationsTest {
         verify(jdbc).update(contains("INSERT INTO shopper_email_notifications"),
                 eq(7L), eq("SD-ABC1234567"), eq("kamal@example.com"), eq("PICKED_UP"), eq("Demo Mart order DM-1234: picked up by SwiftDrop"));
         verify(jdbc).update(contains("SET result"), eq("LOGGED"), eq(7L), eq("PICKED_UP"));
+    }
+
+    @Test
+    void everyEmailShowsTheFullProgressSoFar() {
+        Instant t = Instant.parse("2026-11-21T08:00:00Z");
+        var steps = ShopperEmailNotifications.steps(List.of(
+                new ShopperEmailNotifications.HistoryEntry("CREATED", t),
+                new ShopperEmailNotifications.HistoryEntry("PICKED_UP", t.plusSeconds(600))), t.minusSeconds(600), "PICKED_UP");
+        assertThat(steps).extracting(ShopperEmailNotifications.Step::label).containsExactly(
+                "Order received", "Booked with SwiftDrop", "Picked up", "In transit", "Out for delivery", "Delivered");
+        assertThat(steps).extracting(ShopperEmailNotifications.Step::done).containsExactly(true, true, true, false, false, false);
+        assertThat(steps.get(2).time()).isEqualTo("21 Nov, 1:40 PM");
+
+        var failed = ShopperEmailNotifications.steps(List.of(new ShopperEmailNotifications.HistoryEntry("FAILED", t)), t, "FAILED");
+        assertThat(failed.get(failed.size() - 1).label()).isEqualTo("Delivery attempt failed");
+    }
+
+    @Test
+    void orderConfirmationIsSentWhenTheShopperGaveAnEmail() {
+        when(jdbc.queryForList(contains("business_name FROM merchants"), eq(String.class), eq(3L))).thenReturn(List.of("Demo Mart"));
+        MerchantOrder order = new MerchantOrder();
+        order.setMerchantId(3L);
+        order.setTrackingNumber("SD-ABC1234567");
+        order.setExternalReference("DM-1234");
+        order.setRecipientName("Kamal");
+        order.setRecipientEmail("kamal@example.com");
+
+        service().orderReceived(order);
+
+        verify(jdbc).queryForList(contains("business_name FROM merchants"), eq(String.class), eq(3L));
     }
 
     @Test

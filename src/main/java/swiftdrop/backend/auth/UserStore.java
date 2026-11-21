@@ -143,6 +143,31 @@ public class UserStore {
         return jdbc.query(sql.toString(), ROW, args.toArray());
     }
 
+    /**
+     * Member 10: merchant accounts live in the merchants table (they sign in with their business email), not in
+     * users. Listed for the admin with id "merchant-{id}", the business name and the application status.
+     */
+    public List<UserRecord> searchMerchants(String query) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT id, email, business_name, contact_name, phone, status, submitted_at FROM merchants WHERE 1 = 1");
+        List<Object> args = new ArrayList<>();
+        if (query != null && !query.isBlank()) {
+            sql.append(" AND (lower(email) LIKE ? OR lower(business_name) LIKE ? OR lower(contact_name) LIKE ?)");
+            String like = "%" + query.trim().toLowerCase(Locale.ROOT) + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        sql.append(" ORDER BY submitted_at DESC LIMIT 500");
+        return jdbc.query(sql.toString(), (rs, n) -> {
+            Timestamp submitted = rs.getTimestamp("submitted_at");
+            String status = rs.getString("status");
+            return new UserRecord(AuthUser.MERCHANT_PREFIX + rs.getLong("id"), rs.getString("email"),
+                    rs.getString("business_name") + " (" + rs.getString("contact_name") + ")", rs.getString("phone"), null,
+                    Role.MERCHANT, "APPROVED".equals(status) ? ACTIVE : status, submitted == null ? null : submitted.toInstant());
+        }, args.toArray());
+    }
+
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
     }
