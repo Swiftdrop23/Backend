@@ -1,0 +1,429 @@
+﻿===== C:\Users\Dilshari\Documents\SwiftDrop\Backend\src\main\java\swiftdrop\backend\merchant\MerchantOrderStatusSync.java
+package swiftdrop.backend.merchant;
+
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import swiftdrop.backend.notification.ParcelStatusNotifications;
+import swiftdrop.backend.tracking.live.ParcelStatusChanged;
+
+import java.util.List;
+
+/**
+ * Member 10: when a merchant order's parcel changes status (dispatcher, courier), the merchant order follows it and
+ * the merchant's webhook gets the update. Runs inside the same transaction as the status change.
+ */
+@Component
+public class MerchantOrderStatusSync {
+    private final JdbcTemplate jdbc;
+    private final ParcelStatusNotifications notifications;
+
+    public MerchantOrderStatusSync(JdbcTemplate jdbc, ParcelStatusNotifications notifications) {
+        this.jdbc = jdbc;
+        this.notifications = notifications;
+    }
+
+    @EventListener
+    public void onStatusChanged(ParcelStatusChanged event) {
+        // CREATED is the order being placed; the merchant already has it as PENDING from the API response.
+        if (event.parcelId() == null || event.newStatus() == null || "CREATED".equals(event.newStatus())) return;
+        List<Long> merchantIds = jdbc.queryForList(
+                "UPDATE merchant_orders SET status = ? WHERE parcel_id = ? RETURNING merchant_id",
+                Long.class, event.newStatus(), event.parcelId());
+        for (Long merchantId : merchantIds) {
+            notifications.record(event.eventId(), event.trackingNo(), event.newStatus(), null, String.valueOf(merchantId));
+        }
+    }
+}
+===== C:\Users\Dilshari\Documents\SwiftDrop\Backend\src\main\java\swiftdrop\backend\notification\NotificationApiErrors.java
+package swiftdrop.backend.notification;
+
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Map;
+
+@RestControllerAdvice(assignableTypes = {NotificationController.class, WebhookController.class})
+public class NotificationApiErrors {
+    @ExceptionHandler(ResponseStatusException.class)
+    ResponseEntity<Map<String, String>> rejected(ResponseStatusException exception) {
+        return ResponseEntity.status(exception.getStatusCode()).body(Map.of("message", exception.getReason()));
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    ResponseEntity<Map<String, String>> storageUnavailable() {
+        return ResponseEntity.status(503).body(Map.of("message", "Notification and webhook storage is unavailable."));
+    }
+}
+===== C:\Users\Dilshari\Documents\SwiftDrop\Backend\src\main\java\swiftdrop\backend\notification\ParcelStatusNotifications.java
+package swiftdrop.backend.notification;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class ParcelStatusNotifications {
+    private final CustomerNotificationWriter customers;
+    private final WebhookService webhooks;
+
+    public ParcelStatusNotifications(CustomerNotificationWriter customers, WebhookService webhooks) {
+        this.customers = customers;
+        this.webhooks = webhooks;
+    }
+
+    // Invoke once after a verified status transition, inside its transaction.
+    // Both account IDs must come from stored parcel ownership. Either can be absent.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void record(UUID eventId, String trackingNumber, String status, String customerId, String merchantId) {
+        Objects.requireNonNull(eventId);
+        if (customerId != null) customers.recordStatus(customerId, trackingNumber, status);
+        if (merchantId != null) webhooks.queueParcelStatus(eventId, merchantId, trackingNumber, status);
+    }
+}
+===== C:\Users\Dilshari\Documents\SwiftDrop\Backend\src\main\java\swiftdrop\backend\notification\WebhookController.java
+package swiftdrop.backend.notification;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import swiftdrop.backend.admin.AdminSessionGuard;
+
+import java.security.Principal;
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@Profile("!worker")
+@RequestMapping("/api")
+public class WebhookController {
+    public record Endpoint(@NotBlank @Size(max = 2048) String endpoint) {}
+    public record Queued(UUID id) {}
+
+    private final WebhookService webhooks;
+    private final AdminSessionGuard admin;
+
+    public WebhookController(WebhookService webhooks, AdminSessionGuard admin) {
+        this.webhooks = webhooks;
+        this.admin = admin;
+    }
+
+    @GetMapping("/merchant/webhooks")
+    public Endpoint endpoint(HttpServletRequest request) {
+        return new Endpoint(webhooks.endpoint(merchant(request)));
+    }
+
+    @PutMapping("/merchant/webhooks")
+    public Endpoint save(@Valid @RequestBody Endpoint endpoint, HttpServletRequest request) {
+        return new Endpoint(webhooks.saveEndpoint(merchant(request), endpoint.endpoint()));
+    }
+
+    @PostMapping("/merchant/webhooks/test")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Queued test(HttpServletRequest request) {
+        return new Queued(webhooks.queueTest(merchant(request)));
+    }
+
+    @GetMapping("/merchant/webhooks/deliveries")
+    public List<WebhookService.Delivery> deliveries(HttpServletRequest request) {
+        return webhooks.list(merchant(request));
+    }
+
+    @GetMapping("/merchant/webhooks/deliveries/{id}")
+    public WebhookService.Details details(@PathVariable UUID id, HttpServletRequest request) {
+        return webhooks.details(merchant(request), id);
+    }
+
+    @PostMapping("/merchant/webhooks/deliveries/{id}/retry")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void retry(@PathVariable UUID id, HttpServletRequest request) {
+        webhooks.retry(merchant(request), id);
+    }
+
+    @GetMapping("/admin/failed-webhooks")
+    public List<WebhookService.FailedDelivery> failed(HttpServletRequest request) {
+        admin.requireAdmin(request);
+        return webhooks.failed();
+    }
+
+    @PostMapping("/admin/failed-webhooks/{id}/retry")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void retryFailed(@PathVariable UUID id, HttpServletRequest request) {
+        admin.requireAdmin(request);
+        webhooks.retryFailed(id);
+    }
+
+    @DeleteMapping("/admin/failed-webhooks/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void discard(@PathVariable UUID id, HttpServletRequest request) {
+        admin.requireAdmin(request);
+        webhooks.discard(id);
+    }
+
+    private String merchant(HttpServletRequest request) {
+        Principal principal = request.getUserPrincipal();
+        if (principal == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Merchant login required.");
+        if (!request.isUserInRole("MERCHANT")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Merchant role required.");
+        }
+        return principal.getName();
+    }
+}
+===== C:\Users\Dilshari\Documents\SwiftDrop\Backend\src\main\java\swiftdrop\backend\notification\WebhookService.java
+package swiftdrop.backend.notification;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+@Service
+public class WebhookService {
+    public record Delivery(UUID id, String merchant, String trackingNumber, String newStatus,
+                           String result, OffsetDateTime createdAt, int attemptCount) {
+        public String event() {
+            return trackingNumber == null ? "webhook.test" : "parcel.status.changed";
+        }
+
+        public Map<String, String> payload() {
+            return trackingNumber == null ? Map.of("event", event())
+                    : Map.of("event", event(), "trackingNumber", trackingNumber, "newStatus", newStatus);
+        }
+    }
+    public record Attempt(int attempt, OffsetDateTime attemptedAt, Integer httpStatus, String error) {}
+    public record Details(Delivery delivery, Map<String, String> payload, List<Attempt> attempts) {}
+    public record FailedDelivery(Delivery delivery, String lastError) {}
+
+    private static final int MAX_ATTEMPTS = 5;
+    private static final String DELIVERY_COLUMNS = """
+            SELECT d.*, (SELECT count(*) FROM webhook_delivery_attempts a WHERE a.delivery_id = d.id) AS attempt_count
+            FROM webhook_deliveries d
+            """;
+    private static final RowMapper<Delivery> DELIVERY = (row, index) -> new Delivery(
+            row.getObject("id", UUID.class), row.getString("merchant_id"), row.getString("tracking_number"),
+            row.getString("new_status"), row.getString("result"), row.getObject("created_at", OffsetDateTime.class),
+            row.getInt("attempt_count"));
+
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
+    private final Set<String> allowedEndpoints;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4))
+            .followRedirects(HttpClient.Redirect.NEVER).build();
+
+    public WebhookService(JdbcTemplate jdbc, ObjectMapper json,
+                          @Value("${swiftdrop.webhooks.allowed-endpoints:}") String allowedEndpoints) {
+        this.jdbc = jdbc;
+        this.json = json;
+        this.allowedEndpoints = Stream.of(allowedEndpoints.split(",")).map(String::strip)
+                .filter(value -> !value.isEmpty()).collect(Collectors.toUnmodifiableSet());
+    }
+
+    public String endpoint(String merchant) {
+        return jdbc.query("SELECT endpoint FROM merchant_webhook_endpoints WHERE merchant_id = ?",
+                (row, index) -> row.getString("endpoint"), merchant).stream().findFirst().orElse("");
+    }
+
+    public String saveEndpoint(String merchant, String value) {
+        String endpoint = value.strip();
+        approvedEndpoint(endpoint);
+        jdbc.update("""
+                INSERT INTO merchant_webhook_endpoints (merchant_id, endpoint) VALUES (?, ?)
+                ON CONFLICT (merchant_id) DO UPDATE SET endpoint = EXCLUDED.endpoint
+                """, merchant, endpoint);
+        return endpoint;
+    }
+
+    public UUID queueTest(String merchant) {
+        UUID id = UUID.randomUUID();
+        if (!queue(id, merchant, null, null)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Save a webhook endpoint first.");
+        }
+        return id;
+    }
+
+    // Call from the merchant order flow with a stable event ID and server-verified ownership.
+    public void queueParcelStatus(UUID eventId, String merchant, String trackingNumber, String status) {
+        queue(eventId, merchant, trackingNumber, status);
+    }
+
+    private boolean queue(UUID id, String merchant, String trackingNumber, String status) {
+        return jdbc.update("""
+                INSERT INTO webhook_deliveries (id, merchant_id, endpoint, tracking_number, new_status, result)
+                SELECT ?, merchant_id, endpoint, ?, ?, 'PENDING' FROM merchant_webhook_endpoints WHERE merchant_id = ?
+                ON CONFLICT (id) DO NOTHING
+                """, id, trackingNumber, status, merchant) == 1;
+    }
+
+    public List<Delivery> list(String merchant) {
+        return jdbc.query(DELIVERY_COLUMNS + """
+                WHERE d.merchant_id = ? AND d.result <> 'DISCARDED'
+                ORDER BY d.created_at DESC, d.id LIMIT 100
+                """, DELIVERY, merchant);
+    }
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Details details(String merchant, UUID id) {
+        Delivery delivery = jdbc.query(DELIVERY_COLUMNS + """
+                WHERE d.id = ? AND d.merchant_id = ? AND d.result <> 'DISCARDED'
+                """, DELIVERY, id, merchant).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Webhook delivery not found."));
+        List<Attempt> attempts = jdbc.query("""
+                SELECT attempt, attempted_at, http_status, error FROM webhook_delivery_attempts
+                WHERE delivery_id = ? ORDER BY attempt
+                """, (row, index) -> new Attempt(row.getInt("attempt"), row.getObject("attempted_at", OffsetDateTime.class),
+                row.getObject("http_status", Integer.class), row.getString("error")), id);
+        return new Details(delivery, delivery.payload(), attempts);
+    }
+
+    public List<FailedDelivery> failed() {
+        return jdbc.query("""
+                SELECT d.*, a.attempt AS attempt_count, a.error AS last_error
+                FROM webhook_deliveries d JOIN LATERAL (
+                    SELECT attempt, error FROM webhook_delivery_attempts WHERE delivery_id = d.id ORDER BY attempt DESC LIMIT 1
+                ) a ON true
+                WHERE d.result = 'FAILED' ORDER BY d.created_at DESC, d.id LIMIT 100
+                """, (row, index) -> new FailedDelivery(DELIVERY.mapRow(row, index), row.getString("last_error")));
+    }
+
+    public void retry(String merchant, UUID id) {
+        requireUpdated(jdbc.update("""
+                UPDATE webhook_deliveries SET result = 'PENDING', next_attempt_at = now(),
+                    attempts_in_cycle = CASE WHEN result = 'FAILED' THEN 0 ELSE attempts_in_cycle END
+                WHERE id = ? AND merchant_id = ? AND result IN ('FAILED', 'RETRYING')
+                """, id, merchant));
+    }
+
+    public void retryFailed(UUID id) {
+        requireUpdated(jdbc.update("""
+                UPDATE webhook_deliveries SET result = 'PENDING', next_attempt_at = now(), attempts_in_cycle = 0
+                WHERE id = ? AND result = 'FAILED'
+                """, id));
+    }
+
+    public void discard(UUID id) {
+        requireUpdated(jdbc.update("""
+                UPDATE webhook_deliveries SET result = 'DISCARDED' WHERE id = ? AND result = 'FAILED'
+                """, id));
+    }
+
+    private void requireUpdated(int count) {
+        if (count == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No eligible webhook delivery found.");
+    }
+
+    @Transactional
+    public void processNext() {
+        var pending = jdbc.query("""
+                SELECT id, merchant_id, endpoint, tracking_number, new_status, result, created_at, attempts_in_cycle
+                FROM webhook_deliveries WHERE result IN ('PENDING', 'RETRYING') AND next_attempt_at <= now()
+                ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+                """, (row, index) -> new Pending(new Delivery(row.getObject("id", UUID.class),
+                row.getString("merchant_id"), row.getString("tracking_number"), row.getString("new_status"),
+                row.getString("result"), row.getObject("created_at", OffsetDateTime.class), 0),
+                row.getString("endpoint"), row.getInt("attempts_in_cycle")));
+        if (pending.isEmpty()) return;
+
+        Pending job = pending.getFirst();
+        Outcome outcome = send(job.delivery(), job.endpoint());
+        int cycle = job.cycle() + 1;
+        String result = outcome.error() == null ? "SUCCESS" : cycle >= MAX_ATTEMPTS ? "FAILED" : "RETRYING";
+        jdbc.update("""
+                INSERT INTO webhook_delivery_attempts (delivery_id, attempt, http_status, error)
+                SELECT ?, coalesce(max(attempt), 0) + 1, ?, ? FROM webhook_delivery_attempts WHERE delivery_id = ?
+                """, job.delivery().id(), outcome.status(), outcome.error(), job.delivery().id());
+        jdbc.update("""
+                UPDATE webhook_deliveries SET result = ?, attempts_in_cycle = ?,
+                    next_attempt_at = now() + make_interval(secs => ?) WHERE id = ?
+                """, result, cycle, 30 * (1 << (cycle - 1)), job.delivery().id());
+    }
+
+    private Outcome send(Delivery delivery, String endpoint) {
+        try {
+            URI target = approvedEndpoint(endpoint);
+            var request = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(8))
+                    .header("Content-Type", "application/json")
+                    .header("X-SwiftDrop-Delivery-Id", delivery.id().toString())
+                    .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(delivery.payload()))).build();
+            var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            int status = response.statusCode();
+            response.body().close();
+            return new Outcome(status, status >= 200 && status < 300 ? null : "HTTP " + status);
+        } catch (ResponseStatusException ignored) {
+            return new Outcome(null, "Endpoint is not approved");
+        } catch (java.net.http.HttpTimeoutException ignored) {
+            return new Outcome(null, "Timeout");
+        } catch (IOException ignored) {
+            return new Outcome(null, "Connection failed");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Webhook processing interrupted", ex);
+        }
+    }
+
+    private URI approvedEndpoint(String value) {
+        if (allowedEndpoints.contains(value)) {
+            try {
+                URI uri = URI.create(value);
+                if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                        && uri.getUserInfo() == null && uri.getFragment() == null) return uri;
+            } catch (IllegalArgumentException ignored) {
+                // A malformed configuration entry is treated as an unapproved endpoint.
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use an approved HTTPS webhook endpoint.");
+    }
+
+    private record Pending(Delivery delivery, String endpoint, int cycle) {}
+    private record Outcome(Integer status, String error) {}
+}
+===== C:\Users\Dilshari\Documents\SwiftDrop\Backend\src\main\java\swiftdrop\backend\notification\WebhookWorker.java
+package swiftdrop.backend.notification;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
+
+@Configuration
+@EnableScheduling
+@ConditionalOnProperty(name = "swiftdrop.webhooks.worker-enabled", havingValue = "true")
+public class WebhookWorker {
+    private final WebhookService webhooks;
+
+    public WebhookWorker(WebhookService webhooks) {
+        this.webhooks = webhooks;
+    }
+
+    @Scheduled(fixedDelayString = "${swiftdrop.webhooks.poll-delay:1000}")
+    public void deliver() {
+        webhooks.processNext();
+    }
+}
