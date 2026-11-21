@@ -30,6 +30,10 @@
 		<java.version>21</java.version>
 	</properties>
 	<dependencies>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-mail</artifactId>
+		</dependency>
 		<!-- Member 1: BCrypt password hashing only (does not enable Spring Security) -->
 		<dependency>
 			<groupId>org.springframework.security</groupId>
@@ -172,3 +176,4 @@
 	</build>
 
 </project>
+

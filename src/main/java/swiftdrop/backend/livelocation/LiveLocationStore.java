@@ -30,7 +30,8 @@ public class LiveLocationStore {
 
     private static final String STOP_SELECT = """
             SELECT d.id, COALESCE(d.version, 0) AS version, p.tracking_number, d.status,
-                   cu.full_name AS sender_name, cu.phone AS sender_phone, q.pickup_address,
+                   COALESCE(cu.full_name, m.business_name) AS sender_name, COALESCE(cu.phone, m.phone) AS sender_phone,
+                   COALESCE(q.pickup_address, m.address) AS pickup_address,
                    pin.pickup_lat, pin.pickup_lng,
                    COALESCE(c.recipient_name, p.receiver_name) AS recipient_name, c.recipient_phone,
                    COALESCE(q.dropoff_address, p.receiver_address) AS dropoff_address,
@@ -43,6 +44,8 @@ public class LiveLocationStore {
             LEFT JOIN users cu ON cu.id::text = q.customer_id
             LEFT JOIN parcel_pins pin ON pin.parcel_id = p.id
             LEFT JOIN pickup_trips t ON t.delivery_id = d.id
+            LEFT JOIN merchant_orders mo ON mo.parcel_id = p.id
+            LEFT JOIN merchants m ON m.id = mo.merchant_id
             """;
 
     private final JdbcTemplate jdbc;

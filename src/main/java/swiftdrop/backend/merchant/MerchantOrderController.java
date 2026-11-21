@@ -1,6 +1,7 @@
 package swiftdrop.backend.merchant;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -21,7 +22,15 @@ public class MerchantOrderController {
             @Size(max = 100) String externalReference,
             @NotBlank String recipientName,
             @NotBlank String dropoffAddress,
-            @NotNull @Positive Double weightKg) {}
+            @NotNull @Positive Double weightKg,
+            @Email @Size(max = 254) String recipientEmail,
+            @Size(max = 40) String recipientPhone) {
+
+        /** Orders without shopper contact details (older integrations). */
+        public CreateOrderRequest(String externalReference, String recipientName, String dropoffAddress, Double weightKg) {
+            this(externalReference, recipientName, dropoffAddress, weightKg, null, null);
+        }
+    }
 
     public record OrderEvent(String status, Instant at) {}
 
@@ -48,9 +57,12 @@ public class MerchantOrderController {
         order.setRecipientName(request.recipientName());
         order.setDropoffAddress(request.dropoffAddress());
         order.setWeightKg(request.weightKg());
+        order.setRecipientEmail(blankToNull(request.recipientEmail()));
+        order.setRecipientPhone(blankToNull(request.recipientPhone()));
         order.setTrackingNumber("SD-" + UUID.randomUUID().toString().replace("-", "")
                 .substring(0, 10).toUpperCase());
-        // TODO: Member 2 ge parcel service eka call karala parcelId set karanna
+        // Member 10: the order waits in the merchant's Orders until the merchant books the delivery
+        // (MerchantOrderBookingController); only then is a parcel created for the dispatcher.
         orders.save(order);
         return toView(order);
     }
@@ -70,6 +82,10 @@ public class MerchantOrderController {
         return orders.findByIdAndMerchantId(id, merchantId)
                 .map(MerchantOrderController::toView)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     public static OrderView toView(MerchantOrder o) {
