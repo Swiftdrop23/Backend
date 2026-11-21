@@ -33,6 +33,13 @@ public class MerchantOrder {
     @Column(name = "weight_kg")
     private Double weightKg;
 
+    // Member 10: shopper contact from the shop's checkout (status emails, courier calls).
+    @Column(name = "recipient_email", length = 254)
+    private String recipientEmail;
+
+    @Column(name = "recipient_phone", length = 40)
+    private String recipientPhone;
+
     @Column(nullable = false, length = 50)
     private String status = "PENDING";
 
@@ -61,6 +68,12 @@ public class MerchantOrder {
 
     public Double getWeightKg() { return weightKg; }
     public void setWeightKg(Double weightKg) { this.weightKg = weightKg; }
+
+    public String getRecipientEmail() { return recipientEmail; }
+    public void setRecipientEmail(String recipientEmail) { this.recipientEmail = recipientEmail; }
+
+    public String getRecipientPhone() { return recipientPhone; }
+    public void setRecipientPhone(String recipientPhone) { this.recipientPhone = recipientPhone; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
