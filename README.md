@@ -173,16 +173,16 @@ Validation errors also include `fieldErrors`. Modules with their own `*ApiErrors
 
 | Member | Name | Area |
 |---|---|---|
-| 1 | | Auth, users and security |
-| 2 | | Delivery requests, quotes and confirmation |
-| 3 | | Tracking, status history and receipts |
-| 4 | | Merchant registration and approval |
-| 5 | | Merchant dashboard, orders and API keys |
-| 6 | | Admin zones, pricing and reports |
-| 7 | | Courier deliveries and proof of delivery |
-| 8 | | Dispatcher assignment and workloads |
-| 9 | | Notifications, webhooks and events |
-| 10 | | Platform, DevOps, migrations and integration |
+| 1 | Ranadheera D.O. | Auth, users and security |
+| 2 | Methmini S.W.P. | Delivery requests, quotes and confirmation |
+| 3 | Piyasooriya S.P.T. | Tracking, status history and receipts |
+| 4 | Abeywardhana L.K.I.N. | Merchant registration and approval |
+| 5 | Herath H.M.I.U. | Merchant dashboard, orders and API keys |
+| 6 | Wickramasinghe W.A.S.W. | Admin zones, pricing and reports |
+| 7 | Shanali A.L.A.A. | Courier deliveries and proof of delivery |
+| 8 | Jagoda G.C.G. | Dispatcher assignment and workloads |
+| 9 | Naranpanawa H.M.R.R. | Notifications, webhooks and events |
+| 10 | Dilshari P.D.M. | Platform, DevOps, migrations, integration and the AI assistant |
 
 ## Use of AI tools
 
