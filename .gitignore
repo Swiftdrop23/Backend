@@ -42,3 +42,6 @@ local.*.properties
 *.bak
 *.log
 preview-fixtures/
+
+# Kubernetes secret with real values (02-secret.example.yaml is the committed template)
+k8s/02-secret.yaml

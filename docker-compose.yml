@@ -36,5 +36,16 @@ services:
     depends_on:
       - rabbitmq
 
+  # The React app behind Nginx. Expects the Frontend repository to be checked out
+  # next to this one, as SwiftDrop/Backend and SwiftDrop/Frontend.
+  frontend:
+    build: ../Frontend
+    container_name: swiftdrop-frontend
+    profiles: ["app"]
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
 volumes:
   pgdata:
