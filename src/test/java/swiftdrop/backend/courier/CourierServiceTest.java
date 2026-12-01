@@ -82,4 +82,19 @@ class CourierServiceTest {
         when(repository.get("courier-a", 1, true)).thenReturn(delivery(CourierStatus.DELIVERED));
         assertThrows(CourierException.class, () -> service.upload("courier-a", 1, new MockMultipartFile("file", new byte[]{1})));
     }
+    @Test void pickupWaitsForUnpaidCashFee() {
+        when(repository.get("courier-a", 1, true)).thenReturn(delivery(CourierStatus.PENDING));
+        var guarded = new CourierService(repository, events, parcelId -> java.util.Optional.of("Collect LKR 620.00 in cash and confirm it before pickup."));
+        var error = assertThrows(CourierException.class, () -> guarded.update("courier-a", 1, update(CourierStatus.PICKED_UP, null, null, null, null)));
+        assertEquals("Collect LKR 620.00 in cash and confirm it before pickup.", error.getMessage());
+        verify(repository, never()).save(any(), any(), any());
+    }
+
+    @Test void pickupGoesAheadOnceTheFeeIsSettled() {
+        when(repository.get("courier-a", 1, true)).thenReturn(delivery(CourierStatus.PENDING));
+        when(repository.get("courier-a", 1, false)).thenReturn(delivery(CourierStatus.PICKED_UP));
+        var guarded = new CourierService(repository, events, PickupPaymentGuard.NONE);
+        guarded.update("courier-a", 1, update(CourierStatus.PICKED_UP, null, null, null, null));
+        verify(repository).save(any(), any(), any());
+    }
 }
