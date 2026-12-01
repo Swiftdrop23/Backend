@@ -105,7 +105,8 @@ class AuthPlumbingTest {
 
     @Test
     void passwordPolicyNeedsLengthLetterAndDigit() {
-        assertTrue(PasswordPolicy.isStrong("Secret123"));
+        assertTrue(PasswordPolicy.isStrong("Secret@123"));
+        assertFalse(PasswordPolicy.isStrong("Secret123"));
         assertFalse(PasswordPolicy.isStrong("short1"));
         assertFalse(PasswordPolicy.isStrong("onlyletters"));
         assertFalse(PasswordPolicy.isStrong("1234567890"));

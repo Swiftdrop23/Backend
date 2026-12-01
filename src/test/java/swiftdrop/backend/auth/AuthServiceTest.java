@@ -23,7 +23,7 @@ class AuthServiceTest {
 
     private static final MerchantPasswordHasher MERCHANT_HASHER = new MerchantPasswordHasher();
     private static final UserPasswordHasher HASHER = new UserPasswordHasher(MERCHANT_HASHER, 4);
-    private static final String PASSWORD = "Secret123";
+    private static final String PASSWORD = "Secret@123";
     private static final String PASSWORD_HASH = HASHER.hash(PASSWORD);
     private static final String MERCHANT_PASSWORD_HASH = MERCHANT_HASHER.hash(PASSWORD);
 
@@ -199,9 +199,9 @@ class AuthServiceTest {
     void resetPasswordStoresANewHashAndSignsOutEverywhere() {
         when(tokens.consumeResetToken("reset-token")).thenReturn(Optional.of("c1"));
 
-        auth.resetPassword("reset-token", "NewSecret456");
+        auth.resetPassword("reset-token", "NewSecret@456");
 
-        verify(users).updatePassword(eq("c1"), argThat(hash -> HASHER.matches("NewSecret456", hash)));
+        verify(users).updatePassword(eq("c1"), argThat(hash -> HASHER.matches("NewSecret@456", hash)));
         verify(tokens).revokeAllFor("c1");
     }
 
