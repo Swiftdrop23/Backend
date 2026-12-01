@@ -65,7 +65,7 @@ public class MerchantRegistrationService {
             errors.put("phone", "Enter a 10-digit number like 0771234567.");
         }
         if (!isStrong(password)) {
-            errors.put("password", "Use at least 8 characters with letters and numbers.");
+            errors.put("password", "Use at least 8 characters with letters, numbers and a symbol.");
         }
         if (!errors.isEmpty()) {
             throw MerchantApiException.validation(errors);
@@ -180,8 +180,6 @@ public class MerchantRegistrationService {
     }
 
     private static boolean isStrong(String password) {
-        return password.length() >= 8
-                && password.chars().anyMatch(Character::isLetter)
-                && password.chars().anyMatch(Character::isDigit);
+        return swiftdrop.backend.auth.PasswordPolicy.isStrong(password);
     }
 }

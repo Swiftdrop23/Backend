@@ -34,7 +34,7 @@ class MerchantRegistrationServiceTest {
 
     private static RegisterMerchantRequest validRequest() {
         return new RegisterMerchantRequest("  Lanka Gifts ", "PV-10001", "Nimal Perera",
-                "Gifts@Example.com", "077 123 4567", "12 Main Street, Colombo", "secret123");
+                "Gifts@Example.com", "077 123 4567", "12 Main Street, Colombo", "secret@123");
     }
 
     private static Merchant merchant(long id, MerchantStatus status) {
@@ -58,8 +58,8 @@ class MerchantRegistrationServiceTest {
 
         assertEquals(MerchantStatus.PENDING, saved.getStatus());
         assertEquals("hashed-password", saved.getPasswordHash());
-        assertNotEquals("secret123", saved.getPasswordHash());
-        verify(hasher).hash("secret123");
+        assertNotEquals("secret@123", saved.getPasswordHash());
+        verify(hasher).hash("secret@123");
         assertEquals(NOW, saved.getSubmittedAt());
         assertNull(saved.getReviewedAt());
     }
