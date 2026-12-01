@@ -1,5 +1,6 @@
 package swiftdrop.backend.courier;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -18,8 +19,12 @@ import static swiftdrop.backend.courier.CourierModels.*;
 public class CourierService {
     private final CourierRepository repository;
     private final ApplicationEventPublisher events;
-    public CourierService(CourierRepository repository, ApplicationEventPublisher events) { this.repository = repository; this.events = events; }
-
+    private final PickupPaymentGuard payments;
+    public CourierService(CourierRepository repository, ApplicationEventPublisher events) { this(repository, events, PickupPaymentGuard.NONE); }
+    @Autowired
+    public CourierService(CourierRepository repository, ApplicationEventPublisher events, PickupPaymentGuard payments) {
+        this.repository = repository; this.events = events; this.payments = payments;
+    }
     @Transactional(readOnly = true)
     public List<Delivery> list(String subject, LocalDate date) { return repository.list(subject, date); }
     @Transactional(readOnly = true)
@@ -30,6 +35,9 @@ public class CourierService {
         Delivery current = repository.get(subject, id, true);
         if (update.version() == null || current.version() != update.version()) throw new CourierException(HttpStatus.CONFLICT, "Delivery changed. Refresh before saving.");
         if (!current.status().canMoveTo(update.status())) throw CourierException.invalid("This status change is not allowed.");
+        if (update.status() == CourierStatus.PICKED_UP) {
+            payments.blockPickup(current.parcelId()).ifPresent(message -> { throw CourierException.invalid(message); });
+        }
         if (update.status() == CourierStatus.DELIVERED) {
             if ((update.recipientName() == null || update.recipientName().isBlank()) && update.proofId() == null) throw CourierException.invalid("Add a recipient name or photo proof.");
             if (update.proofId() != null && !repository.ownsProof(id, update.proofId())) throw CourierException.invalid("Photo proof does not belong to this delivery.");

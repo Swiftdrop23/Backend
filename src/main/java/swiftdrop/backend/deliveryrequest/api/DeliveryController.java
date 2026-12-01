@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import swiftdrop.backend.deliveryrequest.*;
 import swiftdrop.backend.deliveryrequest.persistence.JdbcDeliveryRepository;
+import swiftdrop.backend.payment.PaymentService;
 import swiftdrop.backend.pricing.QuoteRequest;
 import swiftdrop.backend.pricing.QuoteResult;
 import java.math.BigDecimal;
@@ -24,11 +25,13 @@ public class DeliveryController {
     private final ConfirmedDeliveryService creation;
     private final Clock clock;
     private final Duration validity;
+    private final PaymentService payments;
 
     public DeliveryController(DeliveryAccess access, ConfiguredDeliveryPricing pricing, JdbcDeliveryRepository repository,
                               ConfirmedDeliveryService creation, Clock clock,
-                              @Value("${swiftdrop.delivery.quote-validity:}") String validity) {
+                              @Value("${swiftdrop.delivery.quote-validity:}") String validity, PaymentService payments) {
         this.access = access; this.pricing = pricing; this.repository = repository; this.creation = creation; this.clock = clock;
+        this.payments = payments;
         this.validity = validity.isBlank() ? null : Duration.parse(validity);
         if (this.validity != null && (this.validity.isZero() || this.validity.isNegative())) {
             throw new IllegalArgumentException("Quote validity must be positive when configured");
@@ -38,7 +41,8 @@ public class DeliveryController {
     public record Fee(String amount, String currency) {}
     public record QuoteResponse(String quoteId, Fee fee, String expiresAt, String pricingVersion) {}
     public record Recipient(String name, String phone) {}
-    public record ConfirmationRequest(String quoteId, Recipient recipient) {}
+    /** paymentMethod: CASH (default, paid to the courier at pickup) or ONLINE. */
+    public record ConfirmationRequest(String quoteId, Recipient recipient, String paymentMethod) {}
     public record CreationResponse(String deliveryId, String quoteId, String trackingNumber, String status, Fee fee, String createdAt) {}
     public record EstimateRequest(String pickupCity, String dropoffCity, BigDecimal weightKg) {}
     public record EstimateResponse(Fee fee, boolean indicative) {}
@@ -90,11 +94,21 @@ public class DeliveryController {
     public ResponseEntity<CreationResponse> confirm(@RequestBody ConfirmationRequest request) {
         var customer = access.customer();
         access.requirePersistence();
+        PaymentService.Method method = PaymentService.parseMethod(request.paymentMethod());
+        if (method == null) {
+            throw new DeliveryApiException(422, "VALIDATION_FAILED", "Choose cash on pickup or online payment.");
+        }
+        if (method == PaymentService.Method.ONLINE) {
+            throw new DeliveryApiException(422, "VALIDATION_FAILED", "Online payment is coming soon. Choose cash on pickup.");
+        }
         var recipient = request.recipient();
         var result = creation.create(request.quoteId(), recipient == null ? null
                 : new DeliveryCreationDetails(recipient.name(), recipient.phone()));
         return switch (result) {
-            case DeliveryCreationResult.Created created -> ResponseEntity.status(201).body(response(created));
+            case DeliveryCreationResult.Created created -> {
+                payments.recordDeliveryFee(created.parcel().parcelId(), method);
+                yield ResponseEntity.status(201).body(response(created));
+            }
             case DeliveryCreationResult.Conflict ignored -> throw new DeliveryApiException(409, "CONFIRMATION_CONFLICT",
                     "This quote was already confirmed with different recipient details.");
             case DeliveryCreationResult.Unauthenticated ignored -> throw new DeliveryApiException(401, "UNAUTHENTICATED", "Sign in again.");
@@ -115,7 +129,7 @@ public class DeliveryController {
     }
 
     private DeliveryApiException rejection(CustomerIdentityProvider.Authenticated customer, String reference,
-                                            QuoteConfirmationResult decision) {
+                                           QuoteConfirmationResult decision) {
         return switch (decision) {
             case QuoteConfirmationResult.Invalid invalid -> new DeliveryApiException(422, "VALIDATION_FAILED",
                     "Check the highlighted fields.", invalid.validation().errors(), null);
