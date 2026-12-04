@@ -1,0 +1,38 @@
+# Render blueprint — SwiftDrop backend (Spring Boot, Docker)
+# New > Blueprint > pick this repo > branch: main
+services:
+  - type: web
+    name: swiftdrop-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: JAVA_TOOL_OPTIONS
+        value: -XX:MaxRAMPercentage=70 -Xss512k
+      # Flyway stays off: the Neon database is already migrated to V21.
+      - key: SWIFTDROP_MIGRATIONS_ENABLED
+        value: "false"
+      - key: SWIFTDROP_DELIVERY_PERSISTENCE_ENABLED
+        value: "true"
+      - key: courier.enabled
+        value: "true"
+      # Set these in the Render dashboard (never commit them).
+      - key: SWIFTDROP_DB_URL
+        sync: false
+      - key: SWIFTDROP_DB_USER
+        sync: false
+      - key: SWIFTDROP_DB_PASSWORD
+        sync: false
+      - key: SWIFTDROP_JWT_SECRET
+        sync: false
+      - key: SWIFTDROP_CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SWIFTDROP_ADMIN_EMAIL
+        sync: false
+      - key: SWIFTDROP_ADMIN_PASSWORD
+        sync: false
