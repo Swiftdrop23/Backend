@@ -1,6 +1,7 @@
 package swiftdrop.backend.merchant;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,11 +27,18 @@ public class MerchantOrderController {
             @NotBlank String dropoffAddress,
             @NotNull @Positive Double weightKg,
             @Email @Size(max = 254) String recipientEmail,
-            @Size(max = 40) String recipientPhone) {
+            @Size(max = 40) String recipientPhone,
+            @Positive @Digits(integer = 10, fraction = 2) BigDecimal codAmount) {
 
         /** Orders without shopper contact details (older integrations). */
         public CreateOrderRequest(String externalReference, String recipientName, String dropoffAddress, Double weightKg) {
-            this(externalReference, recipientName, dropoffAddress, weightKg, null, null);
+            this(externalReference, recipientName, dropoffAddress, weightKg, null, null, null);
+        }
+
+        /** Orders the shopper already paid for (no cash on delivery). */
+        public CreateOrderRequest(String externalReference, String recipientName, String dropoffAddress, Double weightKg,
+                                  String recipientEmail, String recipientPhone) {
+            this(externalReference, recipientName, dropoffAddress, weightKg, recipientEmail, recipientPhone, null);
         }
     }
 
@@ -38,7 +47,7 @@ public class MerchantOrderController {
     public record OrderView(Long id, String externalReference, String trackingNumber,
                             String recipientName, String dropoffAddress, Double weightKg,
                             String status, Long parcelId, Instant createdAt,
-                            List<OrderEvent> events) {}
+                            List<OrderEvent> events, BigDecimal codAmount) {}
 
     private final MerchantOrderRepository orders;
     private final ShopperEmailNotifications shopperEmails;
@@ -67,12 +76,10 @@ public class MerchantOrderController {
         order.setWeightKg(request.weightKg());
         order.setRecipientEmail(blankToNull(request.recipientEmail()));
         order.setRecipientPhone(blankToNull(request.recipientPhone()));
+        order.setCodAmount(request.codAmount());
         order.setTrackingNumber("SD-" + UUID.randomUUID().toString().replace("-", "")
                 .substring(0, 10).toUpperCase());
-        // Member 10: the order waits in the merchant's Orders until the merchant books the delivery
-        // (MerchantOrderBookingController); only then is a parcel created for the dispatcher.
         orders.save(order);
-        // Member 10: order confirmation email to the shopper (sent in the background).
         if (shopperEmails != null) shopperEmails.orderReceived(order);
         return toView(order);
     }
@@ -101,6 +108,6 @@ public class MerchantOrderController {
     public static OrderView toView(MerchantOrder o) {
         return new OrderView(o.getId(), o.getExternalReference(), o.getTrackingNumber(),
                 o.getRecipientName(), o.getDropoffAddress(), o.getWeightKg(),
-                o.getStatus(), o.getParcelId(), o.getCreatedAt(), List.of());
+                o.getStatus(), o.getParcelId(), o.getCreatedAt(), List.of(), o.getCodAmount());
     }
 }

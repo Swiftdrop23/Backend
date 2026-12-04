@@ -1,6 +1,7 @@
 package swiftdrop.backend.merchant;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
@@ -14,7 +15,6 @@ public class MerchantOrder {
     @Column(name = "merchant_id", nullable = false)
     private Long merchantId;
 
-    // Member 2 ge parcel eka hadapu passe link karanna
     @Column(name = "parcel_id")
     private Long parcelId;
 
@@ -39,6 +39,9 @@ public class MerchantOrder {
 
     @Column(name = "recipient_phone", length = 40)
     private String recipientPhone;
+
+    @Column(name = "cod_amount", precision = 12, scale = 2)
+    private BigDecimal codAmount;
 
     @Column(nullable = false, length = 50)
     private String status = "PENDING";
@@ -68,6 +71,9 @@ public class MerchantOrder {
 
     public Double getWeightKg() { return weightKg; }
     public void setWeightKg(Double weightKg) { this.weightKg = weightKg; }
+
+    public BigDecimal getCodAmount() { return codAmount; }
+    public void setCodAmount(BigDecimal codAmount) { this.codAmount = codAmount; }
 
     public String getRecipientEmail() { return recipientEmail; }
     public void setRecipientEmail(String recipientEmail) { this.recipientEmail = recipientEmail; }

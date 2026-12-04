@@ -39,6 +39,7 @@ public class CourierService {
             payments.blockPickup(current.parcelId()).ifPresent(message -> { throw CourierException.invalid(message); });
         }
         if (update.status() == CourierStatus.DELIVERED) {
+            payments.blockDelivery(current.parcelId()).ifPresent(message -> { throw CourierException.invalid(message); });
             if ((update.recipientName() == null || update.recipientName().isBlank()) && update.proofId() == null) throw CourierException.invalid("Add a recipient name or photo proof.");
             if (update.proofId() != null && !repository.ownsProof(id, update.proofId())) throw CourierException.invalid("Photo proof does not belong to this delivery.");
         } else if (update.proofId() != null) throw CourierException.invalid("Photo proof is only accepted for delivery completion.");

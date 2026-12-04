@@ -97,4 +97,15 @@ class CourierServiceTest {
         guarded.update("courier-a", 1, update(CourierStatus.PICKED_UP, null, null, null, null));
         verify(repository).save(any(), any(), any());
     }
+
+    @Test void deliveryWaitsForUncollectedCashOnDelivery() {
+        when(repository.get("courier-a", 1, true)).thenReturn(delivery(CourierStatus.OUT_FOR_DELIVERY));
+        var guarded = new CourierService(repository, events, new PickupPaymentGuard() {
+            public java.util.Optional<String> blockPickup(long parcelId) { return java.util.Optional.empty(); }
+            public java.util.Optional<String> blockDelivery(long parcelId) { return java.util.Optional.of("Collect LKR 4,500.00 cash on delivery."); }
+        });
+        var error = assertThrows(CourierException.class, () -> guarded.update("courier-a", 1, update(CourierStatus.DELIVERED, "Kamala", null, null, null)));
+        assertEquals("Collect LKR 4,500.00 cash on delivery.", error.getMessage());
+        verify(repository, never()).save(any(), any(), any());
+    }
 }
