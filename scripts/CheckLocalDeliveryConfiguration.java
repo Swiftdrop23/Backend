@@ -43,18 +43,23 @@ class CheckLocalDeliveryConfiguration {
             try(Connection connection=DriverManager.getConnection(checkedUrl,jdbc)){
                 connection.setReadOnly(true);connection.setAutoCommit(false);
                 try(Statement statement=connection.createStatement();ResultSet rows=statement.executeQuery("SELECT current_setting('transaction_read_only'),version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1")){
-                    if(!rows.next()||!"on".equals(rows.getString(1))||!"4".equals(rows.getString(2)))throw new IllegalStateException();
+                    if(!rows.next()||!"on".equals(rows.getString(1))||Integer.parseInt(rows.getString(2))<5)throw new IllegalStateException();
                 }
                 boolean permitted=true;
-                for(String table:List.of("parcels","delivery_quotes","parcel_confirmations","delivery_outbox")) {
-                    var privileges=new ArrayList<>(List.of("SELECT","INSERT"));
-                    if(!table.equals("parcel_confirmations"))privileges.add("UPDATE");
-                    for(String privilege:privileges) {
+                Map<String,List<String>> requiredPrivileges=Map.of(
+                    "parcels",List.of("SELECT","INSERT","UPDATE"),
+                    "delivery_quotes",List.of("SELECT","INSERT","UPDATE"),
+                    "parcel_confirmations",List.of("SELECT","INSERT"),
+                    "delivery_outbox",List.of("SELECT","INSERT","UPDATE"),
+                    "delivery_zones",List.of("SELECT"),
+                    "delivery_pricing_rules",List.of("SELECT"));
+                for(var entry:requiredPrivileges.entrySet()) {
+                    for(String privilege:entry.getValue()) {
                         try(PreparedStatement check=connection.prepareStatement("SELECT has_table_privilege(current_user,?,?)")) {
-                            check.setString(1,"public."+table);check.setString(2,privilege);
+                            check.setString(1,"public."+entry.getKey());check.setString(2,privilege);
                             try(ResultSet rows=check.executeQuery()) {
                                 if(!rows.next()||!rows.getBoolean(1)) {
-                                    permitted=false;System.out.println("Missing runtime privilege: "+table+" "+privilege);
+                                    permitted=false;System.out.println("Missing runtime privilege: "+entry.getKey()+" "+privilege);
                                 }
                             }
                         }
@@ -66,7 +71,7 @@ class CheckLocalDeliveryConfiguration {
                 System.out.println("Runtime storage/locking privileges available: "+permitted+" (checked without writing)");
                 connection.rollback();
             }
-            System.out.println("Read-only runtime credential probe: PASS; Flyway version 4 visible.");
+            System.out.println("Read-only runtime credential probe: PASS; Flyway version 5 or newer visible, including pricing-table read access.");
         }catch(SQLException failure){
             System.out.println("Read-only runtime credential probe: FAILED; SQLSTATE="+failure.getSQLState()+". Credentials and exception text withheld.");
             System.exit(1);

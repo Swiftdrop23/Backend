@@ -1,19 +1,30 @@
 # Delivery Request and Fee: implemented integration and handoff
 
-Current readiness update: the normal backend local.properties now authenticates
-to migrated Neon and has the required storage privileges; the local frontend is
-configured with /api. Owner-protected saved-confirmation lookup is implemented,
-including current-state verification after cancellation. No real auth/pricing
-adapter is available in the latest fetched branches. Current checks pass 113
-frontend tests and 230 backend tests. See [exact configuration and booking requirements](member2-booking-readiness.md).
+Current readiness update (2026-11-14): owner-protected saved-confirmation lookup
+and current-state verification after cancellation are implemented. The backend
+now wires `JdbcDeliveryPricingConfigurationProvider` to the V5 admin zone/rule
+tables; automated tests cover its pricing behavior. A read-only shared database
+inspection (2026-11-14) confirms V5 is applied and runtime SELECT access works,
+but both pricing tables are empty. Real customer authentication and sender-profile
+integration are still unavailable. A clean backend run passes 233 tests with 36 opt-in tests
+skipped; the isolated PostgreSQL runner passes 232 focused checks including all
+35 database integration tests. Frontend `npm test` passes 113 tests with two
+opt-in HTTP tests covered by that runner. See [exact configuration and booking
+requirements](member2-booking-readiness.md).
+
+The updated read-only runtime configuration check and `scripts/smoke-neon.ps1`
+also pass. They confirm the backend connects to shared Neon and can read V5
+pricing tables; customer quote requests still return safe 503 responses because
+customer auth and tariff rows are absent. No shared booking was created.
 
 Current deployment update: baseline 1 and V2-V4 have now been applied to shared
 Neon after backup/restore rehearsal. V4 protects confirmed Member 2 parcels only;
 legacy-mode APIs are retained while delivery persistence is off. This update
 supersedes older unconditional legacy-route retirement and pending-deployment
-statements below. See [verified deployment and remaining integrations](neon-deployment-report.md).
+statements below. A later read-only inspection confirms V5 is also applied, with
+empty pricing tables. See [verified deployment and remaining integrations](neon-deployment-report.md).
 
-This is the current implementation status. Earlier plan/assumptions documents are retained as milestone history; statements there that persistence/endpoints are absent or confirmed creation always refuses are superseded by this document. Shared Neon was inspected read-only; no shared migration or data change has run. See [inspection results and pending rollout](neon-inspection-results.md).
+This is the current implementation status. Earlier plan/assumptions documents are retained as milestone history; statements there that persistence/endpoints or the pricing adapter are absent are superseded by this document. V5 tables exist in shared Neon but no zones/tariffs have been entered. The latest inspection and runtime permission check were read-only; no data was written. See [inspection results and pending rollout](neon-inspection-results.md).
 
 ## Implemented flow
 
@@ -105,7 +116,7 @@ Both repositories ignore local `.env` files while retaining placeholder-only `.e
 
 **Member 1:** implement `CustomerIdentityProvider` from a verified server principal with customer-role checks and stable customer ID, plus `CustomerSenderProfile` for a real sender display name. Supply real token/cookie validation, lifecycle/retention, CORS and CSRF policy as appropriate. No JWT parser, demo user, body-supplied role, or permissive authentication was introduced. Missing identity returns `AUTHENTICATION_UNAVAILABLE`; missing sender profile prevents creation. The pre-existing frontend demo session is still only a UI mock and is never accepted by the backend as proof of identity.
 
-**Member 8:** implement `DeliveryPricingConfigurationProvider` with one immutable revision containing the authoritative location resolver and approved `PricingRules`. Mappings and rules are read from that same snapshot per calculation. No implementation/rates/mappings exist in production code; missing configuration returns unavailable. Agree directional coverage, city versus full-address resolution, units, base-plus-full-weight formula, bands, currency/rounding, effective revisions and retention. Configuration revision identifies the full rule snapshot; a separate selected-rule ID/history service is still an integration decision.
+**Pricing configuration:** `JdbcDeliveryPricingConfigurationProvider` now reads one immutable revision of active zones and destination tariffs from V5. The current documented policy uses kg bands Small [0,2), Medium [2,10), Large [10,30), `baseFee + feePerKg * actualWeight`, and LKR rounded HALF_UP to two decimals. The team must approve that policy and admins must enter active zones/areas and tariffs. No rates are seeded. Missing V5 or missing tariffs returns unavailable. Configuration revision fingerprints the loaded active zones and tariffs; a separate selected-rule ID/history service remains a future policy choice.
 
 **Provisional pricing policy:** confirmation recalculates and compares current amount/currency. It permits an unchanged price even if a revision changed. A configuration change after calculation is not atomically frozen by a local quote-row lock; before production, agree whether immutable revision acceptance, an active-revision lock/check, or a price guarantee until expiry is required. Expiry is checked before first confirmation; a completed receipt replays after expiry. These are explicit implementation choices, not claims of settled production policy.
 
@@ -119,19 +130,15 @@ reconciled with Member 2's environment references, Hibernate validation and
 disabled-by-default migration/delivery switches. The pre-integration preservation
 stash is retained; no Member 2 project commit was created.
 
-The latest shared-database preflight still refuses migration because the backend
-connection lacks parcel ownership privileges. No separate owner Flyway connection
-settings or executable authenticated SQL Editor connection are available to this
-workspace. An owner session in the console does not authenticate standalone
-Flyway. No shared baseline/history or delivery schema was created by this work.
-The next step is an approved owner-role connection for a standalone Flyway run,
-or the leader running genuine Flyway from their own environment: recheck/backup
-the target, explicitly baseline the existing schema at 1, then apply V2-V4 and
-validate. Do not fabricate history or run V1 over the existing parcel table.
+The preceding migration review describes the V1-V4 deployment. A later read-only
+inspection confirms V5 is present in shared Neon. Do not rerun the historical
+V1-V4 baseline/apply workflow. Future schema changes require a new reviewed
+migration and an approved owner-role deployment.
 
-Fresh origin fetches expose no real backend authentication/customer-profile or
-Member 8 zone/pricing adapter, so these cannot yet be integrated. The frontend's
-existing demo login remains UI scaffolding and is never proof of server identity.
+Fresh branches still expose no real backend customer authentication/profile
+adapter. The frontend's existing demo login remains UI scaffolding and is never
+proof of server identity. The pricing adapter is present; production prices still
+require approved zone and tariff rows.
 
 Run `scripts/test-delivery-postgres.ps1` from the backend. It initializes/reuses only a marked cluster under `target/delivery-postgres`, starts loopback port 55439, uses only `swiftdrop_member2_test`, runs the focused suite, and stops that cluster in `finally`. It never reads a datasource URL from environment/application settings for the test target. An already-running or unmarked cluster is not adopted. PostgreSQL 18 binaries are required at the script's declared local path; adjust that path deliberately for another workstation. This test user has trust access only to the disposable loopback cluster, not team credentials.
 

@@ -4,16 +4,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import swiftdrop.backend.deliveryrequest.*;
+import swiftdrop.backend.notification.CustomerNotificationWriter;
 import swiftdrop.backend.parcel.ParcelStatus;
 
 /** Owner-scoped parcel row lock serializes cancellation with pickup and repeated cancellation. */
 public final class JdbcDeliveryCancellationStore implements DeliveryCancellationStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
+    private final CustomerNotificationWriter notifications;
 
-    public JdbcDeliveryCancellationStore(JdbcTemplate jdbc, TransactionTemplate transaction) {
+    public JdbcDeliveryCancellationStore(JdbcTemplate jdbc, TransactionTemplate transaction,
+                                         CustomerNotificationWriter notifications) {
         this.jdbc = jdbc;
         this.transaction = transaction;
+        this.notifications = notifications;
     }
 
     @Override
@@ -38,6 +42,7 @@ public final class JdbcDeliveryCancellationStore implements DeliveryCancellation
             }
             int changed = jdbc.update("UPDATE parcels SET status='CANCELLED' WHERE id=? AND status IN ('CREATED','PENDING')", current.id());
             if (changed != 1) throw new IllegalStateException("Locked delivery state changed unexpectedly");
+            notifications.record(customer.customerId(), trackingNumber, ParcelStatus.CANCELLED);
             return new DeliveryCancellationResult.Cancelled(trackingNumber);
         });
     }

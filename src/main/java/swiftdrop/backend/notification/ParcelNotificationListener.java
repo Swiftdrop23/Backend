@@ -14,8 +14,6 @@ public class ParcelNotificationListener {
 
     @RabbitListener(queues = RabbitConfig.PARCEL_CREATED_QUEUE)
     public void handleParcelCreated(ParcelCreatedEvent event) {
-        // Async work: later email/SMS notifications can be sent from here
-        log.info("Sending notification for parcel {} to {} ({})",
-                event.trackingNumber(), event.receiverName(), event.receiverAddress());
+        log.debug("Received legacy parcel-created event for {}", event.trackingNumber());
     }
 }

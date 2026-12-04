@@ -1,0 +1,14 @@
+# Never send secrets into the Docker build
+.env
+local.properties
+local.*.properties
+
+# Build output and IDE files
+target/
+.idea/
+*.iml
+.vscode/
+.git/
+.github/
+docs/
+*.log

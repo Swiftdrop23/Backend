@@ -21,5 +21,31 @@ services:
       - "5672:5672"
       - "15672:15672"
 
+  # The backend app itself. Starts only with:  docker compose --profile app up --build
+  backend:
+    build: .
+    container_name: swiftdrop-backend
+    profiles: ["app"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq
+    ports:
+      - "8080:8080"
+    depends_on:
+      - rabbitmq
+
+  # The React app behind Nginx. Expects the Frontend repository to be checked out
+  # next to this one, as SwiftDrop/Backend and SwiftDrop/Frontend.
+  frontend:
+    build: ../Frontend
+    container_name: swiftdrop-frontend
+    profiles: ["app"]
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
 volumes:
   pgdata:
