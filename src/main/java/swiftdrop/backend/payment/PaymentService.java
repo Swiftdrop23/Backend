@@ -15,21 +15,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-/**
- * Payments, part 1 (cash). The customer pays the delivery fee in cash to the courier at pickup;
- * the courier confirms it in the app, and later hands the cash to a dispatcher, who records it.
- * Amounts always come from the database (the confirmed quote), never from the browser.
- */
 @Service
 public class PaymentService implements PickupPaymentGuard {
 
     public enum Method { CASH, ONLINE }
 
-    /** A payment for a parcel on the courier's list. */
     public record DuePayment(long paymentId, long parcelId, String trackingNumber, String kind, String method,
                              BigDecimal amount, String currency, String status) {}
 
-    /** A cash payment the courier collected and still holds. */
     public record Collection(long paymentId, String trackingNumber, String kind, String payer,
                              BigDecimal amount, Instant collectedAt) {}
 
@@ -72,7 +65,7 @@ public class PaymentService implements PickupPaymentGuard {
         }
     }
 
-    // ------------------------------------------------------------------ customer
+    // customer
 
     /** Records how the delivery fee of a confirmed delivery will be paid. Calling it again changes nothing. */
     @Transactional
@@ -85,7 +78,7 @@ public class PaymentService implements PickupPaymentGuard {
                 """, method.name(), parcelId);
     }
 
-    // ------------------------------------------------------------------ courier
+    // courier
 
     @Override
     @Transactional(readOnly = true)
@@ -95,6 +88,14 @@ public class PaymentService implements PickupPaymentGuard {
                 .map(due -> "ONLINE".equals(due.method())
                         ? "The online payment for this parcel is not complete yet."
                         : "Collect " + money(due) + " in cash and confirm it before pickup.");
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> blockDelivery(long parcelId) {
+        return jdbc.query(DUE_SELECT + " WHERE p.parcel_id = ? AND p.kind = 'COD' AND p.status = 'PENDING'", DUE, parcelId)
+                .stream().findFirst()
+                .map(due -> "Collect " + money(due) + " cash on delivery from the shopper and confirm it before marking delivered.");
     }
 
     @Transactional(readOnly = true)
@@ -121,7 +122,9 @@ public class PaymentService implements PickupPaymentGuard {
                 UPDATE payments SET status = 'COLLECTED', collected_by = ?, collected_at = now()
                 WHERE id = ? AND method = 'CASH' AND status = 'PENDING'
                   AND parcel_id IN (SELECT parcel_id FROM courier_deliveries WHERE courier_id = ?)
-                """, courierId, paymentId, courierId);
+                  AND (kind <> 'COD' OR parcel_id IN (SELECT parcel_id FROM courier_deliveries
+                  WHERE courier_id = ? AND status = 'OUT_FOR_DELIVERY'))
+                """, courierId, paymentId, courierId, courierId);
         record State(DuePayment payment, Long collectedBy) {}
         State state = jdbc.query("""
                 SELECT p.id, p.parcel_id, x.tracking_number, p.kind, p.method, p.amount, p.currency, p.status, p.collected_by
@@ -132,7 +135,7 @@ public class PaymentService implements PickupPaymentGuard {
                 .stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment not found."));
         if (!"COLLECTED".equals(state.payment().status()) || !Long.valueOf(courierId).equals(state.collectedBy())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This payment can't be collected in cash.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This payment can't be collected now. Cash on delivery is collected only when the parcel is out for delivery.");
         }
         return state.payment();
     }
