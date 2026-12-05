@@ -38,7 +38,10 @@ public class CorsConfig {
                 registry.addMapping("/api/**")
                         .allowedOrigins(allowed)
                         .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
-                        .allowedHeaders("*");
+                        .allowedHeaders("*")
+                        // The delivery quote and confirmation calls send credentials: "include",
+                        // so the browser drops the response unless this is allowed explicitly.
+                        .allowCredentials(true);
             }
         };
     }
