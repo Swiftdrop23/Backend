@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.client.RestClient;
+import swiftdrop.backend.shared.mail.EmailGateway;
 import swiftdrop.backend.tracking.live.ParcelStatusChanged;
 
 import java.time.Duration;
@@ -57,9 +58,10 @@ public class RecipientAlerts {
     private final ObjectProvider<JavaMailSender> mail;
     private final String mailFrom;
     private final String publicUrl;
+    private final EmailGateway gateway;
 
     public RecipientAlerts(JdbcTemplate jdbc, String relayUrl, String token) {
-        this(jdbc, relayUrl, token, null, "", "http://localhost:5173");
+        this(jdbc, relayUrl, token, null, "", "http://localhost:5173", null);
     }
 
     @Autowired
@@ -68,8 +70,10 @@ public class RecipientAlerts {
                            @Value("${swiftdrop.notifications.relay-token:}") String token,
                            ObjectProvider<JavaMailSender> mail,
                            @Value("${spring.mail.username:}") String mailFrom,
-                           @Value("${swiftdrop.public-url:http://localhost:5173}") String publicUrl) {
+                           @Value("${swiftdrop.public-url:http://localhost:5173}") String publicUrl,
+                           EmailGateway gateway) {
         this.jdbc = jdbc;
+        this.gateway = gateway;
         this.mail = mail;
         this.mailFrom = mailFrom == null ? "" : mailFrom.trim();
         this.publicUrl = publicUrl == null || publicUrl.isBlank() ? "http://localhost:5173" : publicUrl.trim().replaceAll("/+$", "");
@@ -172,25 +176,17 @@ public class RecipientAlerts {
     }
 
     private String sendEmail(String to, String name, String trackingNumber, String status, String message) {
-        JavaMailSender sender = mail == null ? null : mail.getIfAvailable();
         String subject = subject(status, trackingNumber);
-        if (sender == null || mailFrom.isEmpty()) {
+        if (gateway == null || !gateway.configured()) {
             log.info("Recipient email (demo, no mail account configured) for {}: {}", trackingNumber, subject);
             return "LOGGED";
         }
-        try {
-            var mime = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(mime, "UTF-8");
-            helper.setFrom(mailFrom);
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(emailHtml(name, message.replaceFirst("^SwiftDrop: ", ""), trackingNumber, publicUrl), true);
-            sender.send(mime);
-            return "SENT";
-        } catch (Exception ex) {
-            log.warn("Recipient email for {} could not be sent: {}", trackingNumber, ex.getClass().getSimpleName());
-            return "FAILED";
+        String html = emailHtml(name, message.replaceFirst("^SwiftDrop: ", ""), trackingNumber, publicUrl);
+        String result = gateway.send(to, name, subject, html);
+        if (!EmailGateway.SENT.equals(result)) {
+            log.warn("Recipient email for {} could not be sent", trackingNumber);
         }
+        return result;
     }
 
     static String subject(String status, String trackingNumber) {

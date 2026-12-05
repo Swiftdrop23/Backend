@@ -11,6 +11,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.util.HtmlUtils;
+import swiftdrop.backend.shared.mail.EmailGateway;
 import swiftdrop.backend.tracking.live.ParcelStatusChanged;
 
 import jakarta.mail.internet.MimeMessage;
@@ -61,20 +62,28 @@ public class ShopperEmailNotifications {
     private final String from;
     private final String trackBaseUrl;
     private final Executor executor;
+    private final EmailGateway gateway;
 
     @Autowired
     public ShopperEmailNotifications(JdbcTemplate jdbc, ObjectProvider<JavaMailSender> mail,
                                      @Value("${spring.mail.username:}") String from,
-                                     @Value("${swiftdrop.public-url:http://localhost:5173}") String publicUrl) {
+                                     @Value("${swiftdrop.public-url:http://localhost:5173}") String publicUrl,
+                                     EmailGateway gateway) {
         this(jdbc, mail, from, publicUrl, Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "shopper-email");
             t.setDaemon(true);
             return t;
-        }));
+        }), gateway);
     }
 
     ShopperEmailNotifications(JdbcTemplate jdbc, ObjectProvider<JavaMailSender> mail, String from,
                               String publicUrl, Executor executor) {
+        this(jdbc, mail, from, publicUrl, executor, null);
+    }
+
+    ShopperEmailNotifications(JdbcTemplate jdbc, ObjectProvider<JavaMailSender> mail, String from,
+                              String publicUrl, Executor executor, EmailGateway gateway) {
+        this.gateway = gateway;
         this.jdbc = jdbc;
         this.mail = mail;
         this.from = from == null ? "" : from.trim();
@@ -144,25 +153,17 @@ public class ShopperEmailNotifications {
     }
 
     private String send(String to, String subject, String html, String trackingNumber) {
-        JavaMailSender sender = mail.getIfAvailable();
-        if (sender == null || from.isEmpty()) {
+        if (gateway == null || !gateway.configured()) {
             log.info("Shopper email (demo, no mail account configured) for {}: {}", trackingNumber, subject);
             return "LOGGED";
         }
-        try {
-            MimeMessage message = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, "UTF-8");
-            helper.setFrom(from);
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(html, true);
-            sender.send(message);
+        String result = gateway.send(to, null, subject, html);
+        if (EmailGateway.SENT.equals(result)) {
             log.info("Shopper email sent for {}: {}", trackingNumber, subject);
-            return "SENT";
-        } catch (Exception ex) {
-            log.warn("Shopper email for {} could not be sent: {}", trackingNumber, ex.getClass().getSimpleName());
-            return "FAILED";
+        } else {
+            log.warn("Shopper email for {} could not be sent", trackingNumber);
         }
+        return result;
     }
 
     private String shopName(Long merchantId) {
