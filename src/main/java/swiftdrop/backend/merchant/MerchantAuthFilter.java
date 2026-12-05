@@ -24,7 +24,9 @@ public class MerchantAuthFilter extends OncePerRequestFilter {
     // me filter eka wada karanne orders endpoints walata witharai
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/v1/merchant/orders");
+        // CORS preflight carries no Authorization header, so it must reach the CORS handler.
+        return "OPTIONS".equals(request.getMethod())
+                || !request.getRequestURI().startsWith("/api/v1/merchant/orders");
     }
 
     @Override
